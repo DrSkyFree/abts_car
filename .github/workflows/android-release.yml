@@ -84,6 +84,42 @@ jobs:
           name: abts-apk-v${{ steps.ver.outputs.version }}
           path: build/app/outputs/flutter-apk/*.apk
 
+      # 「本次更新」自动生成：上次 tag 到当前 commit 的全部提交说明，
+      # 保证更新日志永远对应当前版本的实际变动（不要手写固定文案！）
+      - name: Generate release body
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          PREV=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$PREV" ]; then
+            LOG=$(git log "$PREV"..HEAD --pretty=format:"- %s" --no-merges)
+          else
+            LOG=$(git log -5 --pretty=format:"- %s" --no-merges)
+          fi
+          {
+            echo "## 车机专用版 v$VERSION"
+            echo ""
+            echo "本仓库为「阿B听书」车机专用分支，只适配 Android 车机中控。"
+            echo ""
+            echo "### 适配范围"
+            echo ""
+            echo "- **最低 Android 7.0（API 24）**，覆盖停留在 7.0~9.0 的车机与车机盒子"
+            echo "- 12~18 寸中控，720P ~ 2.5K 横屏（已在 Android 11 / 1920×720 验证）"
+            echo "- 包名仍是 \`dev.pages.abts\`，签名不变，**可直接覆盖安装**，桌面名称仍为「阿B听书」"
+            echo ""
+            echo "### 本次更新"
+            echo ""
+            echo "$LOG"
+            echo ""
+            echo "### 安装说明"
+            echo ""
+            echo "- 车机请优先下载 \`arm64-v8a\`；不确定架构时选 \`universal\`"
+            echo "- APK 文件名统一以 \`abts_car-\` 开头，仅文件名变化，不影响安装与升级"
+            echo "- 首次从官方版切换过来时签名不同，需先卸载旧版本（书架与进度会清空）"
+            echo ""
+            echo "通用包：\`abts_car-v$VERSION-universal.apk\`"
+          } > release_body.md
+          cat release_body.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -91,36 +127,7 @@ jobs:
           name: 阿B听书 v${{ steps.ver.outputs.version }}
           update_existing: true
           replace_existing_assets: true
-          body: |
-            ## 车机专用版 v${{ steps.ver.outputs.version }}
-
-            本仓库为「阿B听书」车机专用分支，只适配 Android 车机中控。
-
-            ### 适配范围
-
-            - **最低 Android 7.0（API 24）**，覆盖停留在 7.0~9.0 的车机与车机盒子
-            - 12~18 寸中控，720P ~ 2.5K 横屏（已在 Android 11 / 1920×720 验证）
-            - 包名仍是 `dev.pages.abts`，签名不变，**可直接覆盖安装**，桌面名称仍为「阿B听书」
-
-            ### 本次更新
-
-            - **修复：熄火黑屏瞬间/解锁上电时自动播放（v1.4.35 核心修复）**：
-              - 冷启动一律禁止自动播放，只有用户真实操作过界面（触屏/按键）才允许播放指令生效——车机怎么拉起都不会自动响
-              - 检测到熄火休眠间隙后一律暂停并锁死（含「挂起时正在播放的流，唤醒被系统直接续播」的场景）
-              - 媒体播放指令增加磁盘二道门闩：熄火锁未同步到内存前，指令照样被拒
-              - 代价：进程被系统后台杀死后，方向盘播放键需重新打开 App（fail-safe 方向，宁可不响不可乱响）
-            - **原生层日志取证（v1.4.35）**：
-              - 媒体按键、熄屏广播在原生层第一时间落盘（应用私有目录，无需权限，进程冻结也能保留）
-              - 导出日志时自动合并原生层记录——熄火/上电瞬间 ROM 到底发了什么键，一查便知
-              - 开启日志抓取后，界面左下角常驻红色小字提示「日志抓取功能开启中，正在抓取日志。」
-
-            ### 安装说明
-
-            - 车机请优先下载 `arm64-v8a`；不确定架构时选 `universal`
-            - APK 文件名统一以 `abts_car-` 开头，仅文件名变化，不影响安装与升级
-            - 首次从官方版切换过来时签名不同，需先卸载旧版本（书架与进度会清空）
-
-            通用包：`abts_car-v${{ steps.ver.outputs.version }}-universal.apk`
+          body_path: release_body.md
           files: build/app/outputs/flutter-apk/*.apk
           fail_on_unmatched_files: true
 
