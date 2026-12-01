@@ -381,9 +381,6 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Text(
                 '播放时应用会以前台服务常驻（通知栏可见），熄屏/锁屏也能继续听。'
                 '开启「后台留存保护」可进一步降低被清理的概率。\n\n'
-                '「音频焦点类型」决定其他声音（导航、来电、语音助手）出现时本应用'
-                '如何回避：音乐模式被打断时暂停、提示音时压低音量；听书模式导航播报'
-                '压低音量，来电和语音助手唤醒时暂停并在结束后自动恢复。\n\n'
                 '若仍被中断，建议在系统设置中为本应用打开「自启动」并设置「无限制」后台策略。',
                 style: TextStyle(
                     fontSize: 12, color: AppTheme.textSub, height: 1.6),
@@ -406,6 +403,25 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing:
                 Icon(Icons.chevron_right_rounded, color: AppTheme.textHint),
             onTap: _pickFocusMode,
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppTheme.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.divider),
+              ),
+              child: Text(
+                '「音频焦点类型」决定其他声音（导航、来电、语音助手）出现时本应用如何回避：'
+                '音乐模式被打断时暂停、提示音时压低音量；听书模式导航播报压低音量，'
+                '来电和语音助手唤醒时暂停并在结束后自动恢复。',
+                style: TextStyle(
+                    fontSize: 12, color: AppTheme.textSub, height: 1.6),
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           _sectionTitle('存储与缓存'),

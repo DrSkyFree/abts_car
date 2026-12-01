@@ -151,7 +151,7 @@ class MyPage extends StatelessWidget {
             icon: Icons.settings_outlined,
             color: AppTheme.toneIce,
             title: '系统设置',
-            subtitle: '后台留存保护 · 播放',
+            subtitle: '后台留存保护 · 音频焦点请求 · 缓存管理',
             onTap: () => _push(context, const SettingsPage()),
           ),
           _menuTile(
