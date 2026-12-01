@@ -29,9 +29,15 @@ class AudioFocus {
   /// 打断结束、重新拿到焦点：应恢复音量并续播
   void Function()? onFocusGained;
 
+  /// 来电开始（响铃/接听）：听书模式立即暂停
+  void Function()? onCallStarted;
+
+  /// 来电结束（挂断/未接）：听书模式恢复播放
+  void Function()? onCallEnded;
+
   bool get _isAndroid => Platform.isAndroid;
 
-  /// 订阅焦点事件
+  /// 订阅焦点事件（与来电事件共用同一通道）
   void start() {
     if (_sub != null) return;
     _sub = _events.receiveBroadcastStream().listen((e) {
@@ -48,18 +54,43 @@ class AudioFocus {
         case 'gained':
           LogCollector.instance.i('AudioFocus', 'gained（焦点恢复）');
           onFocusGained?.call();
+        case 'callStarted':
+          LogCollector.instance.i('AudioFocus', 'callStarted（来电）');
+          onCallStarted?.call();
+        case 'callEnded':
+          LogCollector.instance.i('AudioFocus', 'callEnded（来电结束）');
+          onCallEnded?.call();
       }
     });
   }
 
-  /// 请求焦点（成功返回 true；非 Android 或通道不可用时放行）
-  Future<bool> request() async {
+  /// 请求焦点（mode: music=音乐 / listen=听书，听书不闪避、系统对其发 TRANSIENT）
+  /// 成功返回 true；非 Android 或通道不可用时放行
+  Future<bool> request({String mode = 'music'}) async {
     if (!_isAndroid) return true;
     try {
-      return await _method.invokeMethod<bool>('request') ?? false;
+      return await _method.invokeMethod<bool>('request', {'mode': mode}) ?? false;
     } catch (_) {
       return true;
     }
+  }
+
+  /// 当前通话状态：idle / ringing / offhook；无权限或查询失败返回 idle
+  Future<String> getCallState() async {
+    if (!_isAndroid) return 'idle';
+    try {
+      return await _method.invokeMethod<String>('getCallState') ?? 'idle';
+    } catch (_) {
+      return 'idle';
+    }
+  }
+
+  /// 注册来电状态监听（听书模式来电暂停/挂断恢复）
+  Future<void> registerPhoneListener() async {
+    if (!_isAndroid) return;
+    try {
+      await _method.invokeMethod<void>('registerPhoneListener');
+    } catch (_) {}
   }
 
   Future<void> abandon() async {

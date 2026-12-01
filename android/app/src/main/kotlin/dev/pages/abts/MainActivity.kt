@@ -15,6 +15,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -36,6 +38,12 @@ class MainActivity : AudioServiceActivity() {
     private var focusCallback: EventChannel.EventSink? = null
     private var focusRequest: AudioFocusRequest? = null
     private var cacheNotifyManager: NotificationManager? = null
+
+    /// 来电状态监听（听书模式来电暂停/挂断恢复）
+    private var telephonyManager: TelephonyManager? = null
+    private var phoneListener: PhoneStateListener? = null
+    private var phoneListenerRegistered = false
+    private var lastCallState = TelephonyManager.CALL_STATE_IDLE
 
     /// 全屏模式（由 Dart 侧 `abts/device` 的 setFullscreen 控制）
     private var fullscreen = false
@@ -215,14 +223,20 @@ class MainActivity : AudioServiceActivity() {
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         // 音频焦点
+        telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "abts/audio_focus",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "request" -> result.success(requestFocus())
+                "request" -> result.success(requestFocus(call.argument<String>("mode")))
                 "abandon" -> {
                     abandonFocus()
+                    result.success(true)
+                }
+                "getCallState" -> result.success(getCallState())
+                "registerPhoneListener" -> {
+                    registerPhoneListener()
                     result.success(true)
                 }
                 else -> result.notImplemented()
@@ -474,16 +488,24 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun requestFocus(): Boolean {
+    private fun requestFocus(mode: String?): Boolean {
         val am = audioManager ?: return false
+        // 听书模式：声明「不闪避、被打断即暂停」，系统会对导航播报等发 TRANSIENT
+        // 而非 CAN_DUCK（音频焦点类型设置，默认 music 与旧行为一致）
+        val listen = mode == "listen"
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            val builder = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setContentType(
+                            if (listen) AudioAttributes.CONTENT_TYPE_SPEECH
+                            else AudioAttributes.CONTENT_TYPE_MUSIC
+                        )
                         .build(),
                 )
+            if (listen) builder.setWillPauseWhenDucked(true)
+            val request = builder
                 .setOnAudioFocusChangeListener(focusListener)
                 .setAcceptsDelayedFocusGain(true)
                 .build()
@@ -498,6 +520,59 @@ class MainActivity : AudioServiceActivity() {
             )
             r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
+    }
+
+    /** 当前通话状态：idle / ringing / offhook（需 READ_PHONE_STATE 权限） */
+    private fun getCallState(): String {
+        val tm = telephonyManager ?: return "idle"
+        return when (tm.callState) {
+            TelephonyManager.CALL_STATE_RINGING -> "ringing"
+            TelephonyManager.CALL_STATE_OFFHOOK -> "offhook"
+            else -> "idle"
+        }
+    }
+
+    /** 来电状态监听：转投 Dart（听书模式来电暂停/挂断恢复） */
+    private fun registerPhoneListener() {
+        if (phoneListenerRegistered) return
+        val tm = telephonyManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)
+                != PackageManager.PERMISSION_GRANTED
+        ) {
+            NativeLog.append(this, "AudioFocus", "无 READ_PHONE_STATE 权限，来电监听未注册")
+            return
+        }
+        phoneListener = object : PhoneStateListener() {
+            override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                val event = when (state) {
+                    TelephonyManager.CALL_STATE_RINGING -> "callStarted"
+                    TelephonyManager.CALL_STATE_OFFHOOK -> "callStarted"
+                    TelephonyManager.CALL_STATE_IDLE -> "callEnded"
+                    else -> null
+                }
+                if (event != null && lastCallState != state) {
+                    focusCallback?.success(event)
+                }
+                if (event != null) lastCallState = state
+            }
+        }
+        try {
+            tm.listen(phoneListener, PhoneStateListener.LISTEN_CALL_STATE)
+            phoneListenerRegistered = true
+            lastCallState = tm.callState
+            NativeLog.append(this, "AudioFocus", "来电监听已注册，初始状态=$lastCallState")
+        } catch (e: Exception) {
+            NativeLog.append(this, "AudioFocus", "来电监听注册失败: ${e.message}")
+        }
+    }
+
+    private fun unregisterPhoneListener() {
+        if (!phoneListenerRegistered) return
+        try {
+            telephonyManager?.listen(phoneListener, PhoneStateListener.LISTEN_NONE)
+        } catch (_: Exception) {}
+        phoneListenerRegistered = false
     }
 
     private fun abandonFocus() {

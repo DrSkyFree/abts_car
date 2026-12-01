@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- 听书模式来电区分：响铃/接听暂停、挂断自动恢复（危险权限，运行时申请） -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- 车机中控：部分车机不声明触摸屏能力（仅旋钮/方向盘操作），放宽限制保证可安装 -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application

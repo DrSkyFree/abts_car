@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/storage/cache_store.dart';
 import '../core/theme/app_theme.dart';
+import '../player/book_player.dart';
 import '../services/auth_store.dart';
 import '../services/device_service.dart';
 import '../widgets/page_scaffold.dart';
@@ -32,12 +35,24 @@ class _SettingsPageState extends State<SettingsPage> {
   int _appCacheBytes = 0;
   bool _clearingCache = false;
 
+  /// 音频焦点类型：music=音乐（默认）/ listen=听书
+  String _focusMode = 'music';
+
   @override
   void initState() {
     super.initState();
     _refresh();
     _refreshCacheInfo();
     _refreshAppCache();
+    _loadFocusMode();
+  }
+
+  Future<void> _loadFocusMode() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() => _focusMode = sp.getString('audio_focus_mode') ?? 'music');
+    } catch (_) {}
   }
 
   Future<void> _refresh() async {
@@ -366,11 +381,31 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Text(
                 '播放时应用会以前台服务常驻（通知栏可见），熄屏/锁屏也能继续听。'
                 '开启「后台留存保护」可进一步降低被清理的概率。\n\n'
+                '「音频焦点类型」决定其他声音（导航、来电、语音助手）出现时本应用'
+                '如何回避：音乐模式被打断时暂停、提示音时压低音量；听书模式导航播报'
+                '压低音量，来电和语音助手唤醒时暂停并在结束后自动恢复。\n\n'
                 '若仍被中断，建议在系统设置中为本应用打开「自启动」并设置「无限制」后台策略。',
                 style: TextStyle(
                     fontSize: 12, color: AppTheme.textSub, height: 1.6),
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+          ListTile(
+            leading: Icon(Icons.settings_voice_rounded, color: AppTheme.accent),
+            title: Text(
+              '音频焦点类型',
+              style: TextStyle(fontSize: 14, color: AppTheme.textMain),
+            ),
+            subtitle: Text(
+              _focusMode == 'listen'
+                  ? '当前：听书 · 导航压低音量，来电/语音助手暂停并自动恢复'
+                  : '当前：音乐（默认） · 被打断暂停，提示音压低音量回避',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSub),
+            ),
+            trailing:
+                Icon(Icons.chevron_right_rounded, color: AppTheme.textHint),
+            onTap: _pickFocusMode,
           ),
           const SizedBox(height: 12),
           _sectionTitle('存储与缓存'),
@@ -413,6 +448,142 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _clearingCache ? null : _clearAppCache,
           ),
         ],
+      ),
+    );
+  }
+
+  /// 选择音频焦点类型（仿小宇宙样式弹窗：当前项蓝条高亮）
+  Future<void> _pickFocusMode() async {
+    final current = _focusMode;
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('音频焦点类型',
+                            style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textMain)),
+                        const SizedBox(height: 4),
+                        Text('向系统请求的音频焦点类型，一般情况下不需要更改这个。',
+                            style: TextStyle(
+                                fontSize: 12, color: AppTheme.textSub)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: Icon(Icons.close_rounded,
+                        size: 20, color: AppTheme.textSub),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _focusModeOption(
+                ctx,
+                value: 'music',
+                title: '音乐（默认）',
+                desc: '默认会被其他应用打断播放、并在提示音时降低音量回避',
+                selected: current,
+              ),
+              _focusModeOption(
+                ctx,
+                value: 'listen',
+                title: '听书',
+                desc: '导航播报时压低音量回避；来电和语音助手唤醒时暂停播放，'
+                    '结束后自动恢复播放',
+                selected: current,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (result == null || result == _focusMode) return;
+    if (result == 'listen') {
+      // 听书模式区分来电依赖 READ_PHONE_STATE（危险权限，运行时申请一次）
+      bool granted = false;
+      try {
+        granted = await Permission.phone.request().isGranted;
+      } catch (_) {}
+      if (!mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('未授予电话状态权限：来电时仍会暂停，但挂断后可能不自动恢复'),
+          duration: Duration(seconds: 3),
+        ));
+      }
+    }
+    await BookPlayer.instance.setFocusMode(result);
+    if (mounted) setState(() => _focusMode = result);
+  }
+
+  Widget _focusModeOption(
+    BuildContext ctx, {
+    required String value,
+    required String title,
+    required String desc,
+    required String selected,
+  }) {
+    final isSel = value == selected;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => Navigator.pop(ctx, value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isSel ? AppTheme.surfaceHigh : null,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 3,
+                height: 42,
+                margin: const EdgeInsets.only(top: 4, right: 10),
+                decoration: BoxDecoration(
+                  color: isSel ? AppTheme.accent : AppTheme.accent.withValues(alpha: 0),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textMain)),
+                    const SizedBox(height: 2),
+                    Text(desc,
+                        style: TextStyle(
+                            fontSize: 12, color: AppTheme.textSub, height: 1.4)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

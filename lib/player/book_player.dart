@@ -145,6 +145,27 @@ class BookPlayer extends ChangeNotifier {
   Timer? _transientPauseTimer;
   static const Duration _transientPauseDelay = Duration(seconds: 3);
 
+  /// 音频焦点模式（系统设置可选）：
+  ///   music = 音乐（默认）：现状行为不变——CAN_DUCK 闪避音量、
+  ///           TRANSIENT 先 duck 3s 窗口再 pause
+  ///   listen = 听书：不闪避（原生 setWillPauseWhenDucked），导航播报压低
+  ///           音量；来电/语音助手唤醒暂停；来电结束或助手退出唤醒（约 5s
+  ///           不再说话释放焦点）后自动恢复播放
+  String _focusMode = 'music';
+  bool get focusModeIsListen => _focusMode == 'listen';
+
+  /// 听书模式打断来源标记：来电（挂断即恢复）/ 语音助手（GAIN 后延迟恢复）
+  bool _pausedByCall = false;
+  bool _pausedByAssistant = false;
+
+  /// 听书模式：非来电 TRANSIENT（导航/语音助手共用信号）先 duck，
+  /// 超过 8s 未恢复判定为语音助手长会话 → 升级为暂停
+  static const Duration _listenTransientDelay = Duration(seconds: 8);
+
+  /// 听书模式：助手释放焦点（GAIN 到达）后再延迟 5s 恢复，等其彻底退出唤醒
+  static const Duration _assistantExitDelay = Duration(seconds: 5);
+  Timer? _assistantResumeTimer;
+
   Player get player => _player;
   Book? get book => _book;
   List<Chapter> get chapters => _chapters;
@@ -362,6 +383,35 @@ class BookPlayer extends ChangeNotifier {
     if (!_gateReady.isCompleted) _gateReady.complete();
   }
 
+  /// 音频焦点模式：读取持久化设置；听书模式顺带注册来电监听
+  Future<void> _loadFocusMode() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      _focusMode = sp.getString('audio_focus_mode') ?? 'music';
+    } catch (_) {}
+    LogCollector.instance.i('Gate', '音频焦点模式=$_focusMode');
+    if (_focusMode == 'listen') {
+      unawaited(AudioFocus.instance.registerPhoneListener());
+    }
+  }
+
+  /// 切换音频焦点模式（系统设置调用）：
+  /// listen 模式需 READ_PHONE_STATE 权限用于来电区分，由设置页先申请
+  Future<void> setFocusMode(String mode) async {
+    if (mode != 'music' && mode != 'listen') return;
+    final changed = _focusMode != mode;
+    _focusMode = mode;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString('audio_focus_mode', mode);
+    } catch (_) {}
+    LogCollector.instance
+        .i('Gate', '音频焦点模式切换 → $mode${changed ? "" : "（无变化）"}');
+    if (mode == 'listen') {
+      unawaited(AudioFocus.instance.registerPhoneListener());
+    }
+  }
+
   /// 设置 mpv 缓存参数（open 前调用；NativePlayer.setProperty 动态可调）
   /// 初始 30 秒缓冲，稳定播放 1 分钟后自动升到 60 秒
   Future<void> _applyMpvCache({bool level1 = false}) async {
@@ -431,6 +481,7 @@ class BookPlayer extends ChangeNotifier {
     if (_ready) return;
     _ready = true;
     unawaited(_loadPlayAllowed());
+    unawaited(_loadFocusMode());
     unawaited(loadRate());
     unawaited(loadVolume());
     unawaited(_applyMpvCache());
@@ -557,12 +608,34 @@ class BookPlayer extends ChangeNotifier {
         LogCollector.instance.w('Player', '焦点永久抢占 → pause');
         debugPrint('[BookPlayer] 音频焦点被永久抢占，暂停');
         _transientPauseTimer?.cancel();
+        _assistantResumeTimer?.cancel();
         _pausedByInterruption = false;
+        _pausedByCall = false;
+        _pausedByAssistant = false;
         unawaited(pause());
       }
       ..onFocusGained = () {
         LogCollector.instance.i('Player', '焦点 gained：尝试恢复');
         unawaited(_restoreAfterFocusGain());
+      }
+      ..onCallStarted = () {
+        // 听书模式：来电立即暂停（音乐模式来电仍走 TRANSIENT 时间窗口）
+        if (_focusMode != 'listen') return;
+        LogCollector.instance.w('Player', '听书模式：来电 → 立即 pause');
+        _transientPauseTimer?.cancel();
+        _assistantResumeTimer?.cancel();
+        _pausedByCall = true;
+        unawaited(() async {
+          await _restoreVolumeIfDucked();
+          await _pauseForInterruption();
+        }());
+      }
+      ..onCallEnded = () {
+        // 听书模式：来电结束 → 恢复播放（GAIN 事件兜底）
+        if (_focusMode != 'listen') return;
+        if (!_pausedByCall || !_pausedByInterruption) return;
+        LogCollector.instance.i('Player', '听书模式：来电结束 → 恢复播放');
+        unawaited(_resumeFromInterruption());
       }
       ..start();
 
@@ -681,7 +754,7 @@ class BookPlayer extends ChangeNotifier {
           _loading = false;
           _lastPos = currentPosition;
           _lastPosAt = DateTime.now();
-          unawaited(AudioFocus.instance.request());
+          unawaited(AudioFocus.instance.request(mode: _focusMode));
           _pushState(force: true);
           notifyListeners();
           return true;
@@ -724,7 +797,7 @@ class BookPlayer extends ChangeNotifier {
       _mediaReady = true;
       _lastPos = currentPosition;
       _lastPosAt = DateTime.now();
-      unawaited(AudioFocus.instance.request());
+      unawaited(AudioFocus.instance.request(mode: _focusMode));
       _pushState(force: true);
       notifyListeners();
       LogCollector.instance.i('Reconnect', '成功 @${resumeMs}ms');
@@ -795,6 +868,10 @@ class BookPlayer extends ChangeNotifier {
   /// 导航播报 1-3s 内必然 GAIN（只会触发 ducking→恢复，不会 pause）；
   /// 来电/语音助手 5s+ 还没 GAIN（计时器到期才真正 pause，GAIN 后 resume）。
   void _onFocusInterrupted() {
+    if (_focusMode == 'listen') {
+      unawaited(_onFocusInterruptedListen());
+      return;
+    }
     LogCollector.instance.i('Player', 'TRANSIENT 打断：先 duck，${_transientPauseDelay.inSeconds}s 后未恢复才 pause');
     debugPrint('[BookPlayer] TRANSIENT 打断：先 duck，${_transientPauseDelay.inSeconds}s 后未恢复才 pause');
     unawaited(_duckVolume());
@@ -803,6 +880,37 @@ class BookPlayer extends ChangeNotifier {
       if (_player.state.playing) {
         LogCollector.instance.w('Player', 'TRANSIENT 打断超 ${_transientPauseDelay.inSeconds}s 未恢复（来电/语音助手），真正 pause');
         debugPrint('[BookPlayer] TRANSIENT 打断超 ${_transientPauseDelay.inSeconds}s 未恢复（来电/语音助手），暂停');
+        await _pauseForInterruption();
+      }
+    });
+  }
+
+  /// 听书模式 TRANSIENT 打断：先查来电状态精确分流——
+  ///   来电（ringing/offhook）→ 立即暂停，挂断由 callEnded 事件恢复
+  ///   非来电（导航播报 / 语音助手）→ duck 压低音量继续，
+  ///     8s 内 GAIN = 导航播报（仅还原音量）；
+  ///     8s 未恢复 = 语音助手长会话 → 暂停，GAIN 后再等 5s（助手退出唤醒）恢复
+  Future<void> _onFocusInterruptedListen() async {
+    _assistantResumeTimer?.cancel();
+    final cs = await AudioFocus.instance.getCallState();
+    if (cs != 'idle') {
+      LogCollector.instance.w('Player', '听书模式：TRANSIENT + 通话中($cs) → 来电暂停');
+      debugPrint('[BookPlayer] 听书模式：来电打断，暂停');
+      _transientPauseTimer?.cancel();
+      _pausedByCall = true;
+      await _restoreVolumeIfDucked();
+      await _pauseForInterruption();
+      return;
+    }
+    LogCollector.instance.i('Player', '听书模式：非来电 TRANSIENT → duck，${_listenTransientDelay.inSeconds}s 未恢复判定语音助手');
+    debugPrint('[BookPlayer] 听书模式：导航/语音助手，先 duck');
+    unawaited(_duckVolume());
+    _transientPauseTimer?.cancel();
+    _transientPauseTimer = Timer(_listenTransientDelay, () async {
+      if (_player.state.playing) {
+        LogCollector.instance.w('Player', '听书模式：TRANSIENT 超 ${_listenTransientDelay.inSeconds}s 未恢复 → 语音助手会话，暂停');
+        debugPrint('[BookPlayer] 听书模式：语音助手唤醒，暂停');
+        _pausedByAssistant = true;
         await _pauseForInterruption();
       }
     });
@@ -839,9 +947,35 @@ class BookPlayer extends ChangeNotifier {
       LogCollector.instance.i('Player', '焦点 gained 但 _pausedByInterruption=false（之前是 DUCK，没 pause 过）');
       return;
     }
+    if (_focusMode == 'listen') {
+      final cs = await AudioFocus.instance.getCallState();
+      if (cs != 'idle') {
+        // 通话还没结束：等 callEnded 事件触发恢复
+        LogCollector.instance.i('Player', '听书模式：gained 但通话仍进行($cs) → 等 callEnded 恢复');
+        return;
+      }
+      if (_pausedByAssistant) {
+        // 语音助手：GAIN（助手释放焦点）后再延迟 5s 恢复，
+        // 等助手彻底退出唤醒（不再说话约 5s 自动退出），防连续对话抢焦点
+        LogCollector.instance.i('Player', '听书模式：语音助手释放焦点，${_assistantExitDelay.inSeconds}s 后恢复播放');
+        debugPrint('[BookPlayer] 听书模式：助手退出唤醒，${_assistantExitDelay.inSeconds}s 后恢复');
+        _assistantResumeTimer?.cancel();
+        _assistantResumeTimer = Timer(_assistantExitDelay, () {
+          unawaited(_resumeFromInterruption());
+        });
+        return;
+      }
+    }
     LogCollector.instance.i('Player', '焦点 gained + 被打断 pause 过 → resume()');
     debugPrint('[BookPlayer] 音频焦点恢复，继续播放');
+    await _resumeFromInterruption();
+  }
+
+  /// 从打断中恢复播放（清掉来源标记后续播）
+  Future<void> _resumeFromInterruption() async {
     _pausedByInterruption = false;
+    _pausedByCall = false;
+    _pausedByAssistant = false;
     await resume();
   }
 
@@ -1090,7 +1224,7 @@ class BookPlayer extends ChangeNotifier {
         throw StateError('无法播放该章节');
       }
       // 在线与离线两条路径都要抢占音频焦点
-      unawaited(AudioFocus.instance.request());
+      unawaited(AudioFocus.instance.request(mode: _focusMode));
       _index = index;
       _loaded = true;
       AppAnalytics.onEvent('play_start');
@@ -1287,7 +1421,7 @@ class BookPlayer extends ChangeNotifier {
       if (ok) return;
     }
     await _player.play();
-    unawaited(AudioFocus.instance.request());
+    unawaited(AudioFocus.instance.request(mode: _focusMode));
     _pushState(force: true);
   }
 
@@ -1424,6 +1558,11 @@ class BookPlayer extends ChangeNotifier {
     if (_stopping) return;
     _stopping = true;
     _pausedByInterruption = false;
+    _pausedByCall = false;
+    _pausedByAssistant = false;
+    // 用户主动停止：打断恢复链路全部作废，防「停了又自己响」
+    _transientPauseTimer?.cancel();
+    _assistantResumeTimer?.cancel();
     // 先留存进度：此时播放器还没停，位置有效
     if (_loaded) flushProgress();
     // 会话代号自增：让进行中的重连立即作废，避免「按了停止声音又出来」
