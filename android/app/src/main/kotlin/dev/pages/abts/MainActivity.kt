@@ -490,11 +490,14 @@ class MainActivity : AudioServiceActivity() {
 
     private fun requestFocus(mode: String?): Boolean {
         val am = audioManager ?: return false
-        // 听书模式：声明「不闪避、被打断即暂停」，系统会对导航播报等发 TRANSIENT
-        // 而非 CAN_DUCK（音频焦点类型设置，默认 music 与旧行为一致）
+        // 听书模式：CONTENT_TYPE_SPEECH + Dart 层策略分流——
+        //   CAN_DUCK（导航播报）→ duck 压低音量；
+        //   LOSS_TRANSIENT（语音助手唤醒）→ 立即暂停，GAIN 后延迟 5s 恢复。
+        //   不再 setWillPauseWhenDucked(true)：那会把导航的 MAY_DUCK 请求也升级成
+        //   LOSS_TRANSIENT，导航播报会被误暂停（实车验证教训）。
         val listen = mode == "listen"
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val builder = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -504,8 +507,6 @@ class MainActivity : AudioServiceActivity() {
                         )
                         .build(),
                 )
-            if (listen) builder.setWillPauseWhenDucked(true)
-            val request = builder
                 .setOnAudioFocusChangeListener(focusListener)
                 .setAcceptsDelayedFocusGain(true)
                 .build()

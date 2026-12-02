@@ -158,9 +158,8 @@ class BookPlayer extends ChangeNotifier {
   bool _pausedByCall = false;
   bool _pausedByAssistant = false;
 
-  /// 听书模式：非来电 TRANSIENT（导航/语音助手共用信号）先 duck，
-  /// 超过 8s 未恢复判定为语音助手长会话 → 升级为暂停
-  static const Duration _listenTransientDelay = Duration(seconds: 8);
+  /// 听书模式分流依据：来电查 TelephonyManager；导航播报走 CAN_DUCK
+  /// （duck 压低音量）；语音助手走 LOSS_TRANSIENT（立即暂停）。
 
   /// 听书模式：助手释放焦点（GAIN 到达）后再延迟 5s 恢复，等其彻底退出唤醒
   static const Duration _assistantExitDelay = Duration(seconds: 5);
@@ -887,9 +886,11 @@ class BookPlayer extends ChangeNotifier {
 
   /// 听书模式 TRANSIENT 打断：先查来电状态精确分流——
   ///   来电（ringing/offhook）→ 立即暂停，挂断由 callEnded 事件恢复
-  ///   非来电（导航播报 / 语音助手）→ duck 压低音量继续，
-  ///     8s 内 GAIN = 导航播报（仅还原音量）；
-  ///     8s 未恢复 = 语音助手长会话 → 暂停，GAIN 后再等 5s（助手退出唤醒）恢复
+  ///   非来电（语音助手唤醒）→ 立即暂停；助手释放焦点（GAIN）后再等 5s
+  ///     （其不再说话约 5s 自动退出唤醒）恢复播放。
+  ///   实车教训（长安车机）：助手唤醒仅 5s 左右就退出，此前「8s 超时才 pause」
+  ///   的窗口永远等不到，导致唤醒交互期间完全不暂停——故改为立即 pause。
+  ///   导航播报走 CAN_DUCK 分支（duck 压低音量），不经此处。
   Future<void> _onFocusInterruptedListen() async {
     _assistantResumeTimer?.cancel();
     final cs = await AudioFocus.instance.getCallState();
@@ -902,18 +903,12 @@ class BookPlayer extends ChangeNotifier {
       await _pauseForInterruption();
       return;
     }
-    LogCollector.instance.i('Player', '听书模式：非来电 TRANSIENT → duck，${_listenTransientDelay.inSeconds}s 未恢复判定语音助手');
-    debugPrint('[BookPlayer] 听书模式：导航/语音助手，先 duck');
-    unawaited(_duckVolume());
+    LogCollector.instance.w('Player', '听书模式：非来电 TRANSIENT → 语音助手唤醒，立即暂停');
+    debugPrint('[BookPlayer] 听书模式：语音助手唤醒，暂停');
     _transientPauseTimer?.cancel();
-    _transientPauseTimer = Timer(_listenTransientDelay, () async {
-      if (_player.state.playing) {
-        LogCollector.instance.w('Player', '听书模式：TRANSIENT 超 ${_listenTransientDelay.inSeconds}s 未恢复 → 语音助手会话，暂停');
-        debugPrint('[BookPlayer] 听书模式：语音助手唤醒，暂停');
-        _pausedByAssistant = true;
-        await _pauseForInterruption();
-      }
-    });
+    _pausedByAssistant = true;
+    await _restoreVolumeIfDucked();
+    await _pauseForInterruption();
   }
 
   /// 还原被闪避的音量（幂等）
