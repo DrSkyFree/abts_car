@@ -191,7 +191,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           rc.maxWidth - 32,
                           math.min(rc.maxHeight, base),
                         );
-                        return _buildCover(book, maxSize: d, rounded: true);
+                        return _buildCover(book, maxSize: d, circle: true);
                       },
                     ),
                   ),
@@ -352,7 +352,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildCover(
     Book book, {
     double maxSize = double.infinity,
-    bool rounded = false,
+    bool circle = false,
   }) {
     final player = context.watch<BookPlayer>();
     final bounded = maxSize.isFinite;
@@ -368,23 +368,24 @@ class _PlayerPageState extends State<PlayerPage> {
             aspectRatio: 1,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final side = constraints.biggest.shortestSide;
-                // 圆角正方形：弧度按黄金比例 φ⁻³ ≈ 0.236 取边长（黄金审美点，
-                // 接近人眼最舒适的图标圆角比率）；窄屏封面维持 24 固定圆角
-                final radius =
-                    BorderRadius.circular(rounded ? side * 0.236 : 24);
+                // 车机横屏：圆形封面（恢复 v1.4.39 设计，BoxFit.contain 完整
+                // 缩放无裁剪、无遮罩）；竖屏方形维持 24 固定圆角
                 final content = Stack(
                   fit: StackFit.expand,
                   children: [
-                    BookCover(
-                      url: book.pic,
-                      borderRadius: rounded ? radius : BorderRadius.circular(24),
-                    ),
+                    circle
+                        ? ClipOval(child: BookCover(url: book.pic))
+                        : BookCover(
+                            url: book.pic,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
                     if (player.loading)
                       Container(
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.4),
-                          borderRadius: radius,
+                          shape: circle ? BoxShape.circle : BoxShape.rectangle,
+                          borderRadius:
+                              circle ? null : BorderRadius.circular(24),
                         ),
                         child: Center(
                           child: CircularProgressIndicator(
@@ -394,16 +395,14 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                   ],
                 );
-                // 播放中封面流光动画（取色弥散+光环+光晕）；暂停恒定静止
+                // 播放中封面流光动画（液态玻璃环+双光弧+呼吸光晕）；
+                // 暂停定格在当前相位
                 return _BreathingCover(
                   playing: player.isPlaying,
                   isDark: Theme.of(context).brightness == Brightness.dark,
-                  rounded: rounded,
+                  circle: circle,
                   coverUrl: book.pic,
-                  radius: radius,
-                  child: rounded
-                      ? ClipRRect(borderRadius: radius, child: content)
-                      : content,
+                  child: content,
                 );
               },
             ),
@@ -1341,27 +1340,25 @@ class _Seek15Icon extends StatelessWidget {
   }
 }
 
-/// 播放中封面流光动画（亚克力模糊化方案）：
-///   - 弥散层：封面取色渐变的放大模糊副本（无黑色阴影），色彩向四周自然渐隐
-///   - 描边光环：取色主色 2px 环随播放呼吸
-///   - 光晕：取色辅色柔光，与光环相位相反形成流光感
-/// 日间收敛（blur 26 / 基线 0.5），夜间增强（blur 30 / 基线 0.85 / 光晕更大）；
-/// 暂停时 0.7s 平滑归位，静止无任何动画。
+/// 播放中封面流光动画（液态玻璃方案，仅圆形封面启用）：
+///   - 弥散层：封面取色径向渐变直接绘制（无 ImageFilter/saveLayer）
+///   - 液态玻璃环：半透明玻璃体包裹圆形封面，边缘亮边 + 内折射高光
+///   - 双光弧：SweepGradient 描边圆环旋转流动（一正一反、7s/11s 错相）
+///   - 呼吸光晕：取色辅色柔光随播放明灭，夜间增强
+/// 暂停时全部定格在当前相位（不归零），恢复播放从定格处继续流动。
 class _BreathingCover extends StatefulWidget {
   const _BreathingCover({
     required this.playing,
     required this.isDark,
-    required this.rounded,
+    required this.circle,
     required this.coverUrl,
-    required this.radius,
     required this.child,
   });
 
   final bool playing;
   final bool isDark;
-  final bool rounded;
+  final bool circle;
   final String coverUrl;
-  final BorderRadius radius;
   final Widget child;
 
   @override
@@ -1370,25 +1367,22 @@ class _BreathingCover extends StatefulWidget {
 
 class _BreathingCoverState extends State<_BreathingCover>
     with TickerProviderStateMixin {
-  late final List<AnimationController> _ctrls = [
-    // 光环：相位 0
-    AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-    ),
-    // 光晕：相位差半周期，与光环交替明灭形成流光
-    AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-      value: 0.5,
-    ),
-    // 弥散层：相位差 1/4 周期，幅度小而缓
-    AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-      value: 0.25,
-    ),
-  ];
+  // 主光弧：7s 一圈单向旋转
+  late final _arcA = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 7000),
+  );
+  // 辅光弧：反向 11s，与主弧错相形成液态流动感
+  late final _arcB = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 11000),
+  );
+  // 呼吸：光晕/弥散/描边明灭（2.4s 往复）
+  late final _breath = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+    value: 0.3,
+  );
 
   List<Color> _palette = CoverPalette.fallback;
 
@@ -1415,79 +1409,62 @@ class _BreathingCoverState extends State<_BreathingCover>
     }
   }
 
+  /// 播放：光弧单向旋转、呼吸往复；暂停：全部定格在当前相位
+  ///（不归零，恢复播放时从定格处继续流动）
   void _start() {
-    for (final c in _ctrls) {
-      c.repeat(reverse: true);
-    }
+    _arcA.repeat();
+    _arcB.repeat();
+    _breath.repeat(reverse: true);
   }
 
   void _stop() {
-    for (final c in _ctrls) {
-      c.animateTo(
-        0,
-        duration: const Duration(milliseconds: 700),
-        curve: Curves.easeOut,
-      );
-    }
+    _arcA.stop();
+    _arcB.stop();
+    _breath.stop();
   }
 
   @override
   void dispose() {
-    for (final c in _ctrls) {
-      c.dispose();
-    }
+    _arcA.dispose();
+    _arcB.dispose();
+    _breath.dispose();
     super.dispose();
   }
-
-  BorderRadius _inflated(BorderRadius r, double d) => BorderRadius.only(
-        topLeft: Radius.circular(r.topLeft.x + d),
-        topRight: Radius.circular(r.topRight.x + d),
-        bottomLeft: Radius.circular(r.bottomLeft.x + d),
-        bottomRight: Radius.circular(r.bottomRight.x + d),
-      );
 
   @override
   Widget build(BuildContext context) {
     final night = widget.isDark;
     final main = _palette[0];
     final alt = _palette[1];
-    final third = _palette[2];
-    final curve = Curves.easeInOut;
 
-    final ringOpacity = Tween<double>(begin: 0.12, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrls[0], curve: curve),
-    );
-    final haloOpacity = Tween<double>(begin: 0.05, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrls[1], curve: curve),
-    );
-    final ambBase = night ? 0.85 : 0.5;
-    final ambOpacity = Tween<double>(begin: ambBase, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrls[2], curve: curve),
-    );
+    final curve = Curves.easeInOut;
+    final ambBase = night ? 0.55 : 0.28;
+    final ambOpacity = Tween<double>(begin: ambBase, end: night ? 0.9 : 0.6)
+        .animate(CurvedAnimation(parent: _breath, curve: curve));
+    final haloOpacity = Tween<double>(begin: night ? 0.35 : 0.18, end: 1.0)
+        .animate(CurvedAnimation(parent: _breath, curve: curve));
+    final ringOpacity = Tween<double>(begin: 0.12, end: 1.0)
+        .animate(CurvedAnimation(parent: _breath, curve: curve));
 
     final layers = <Widget>[
-      if (widget.rounded)
+      if (widget.circle)
+        // 弥散氛围层：取色径向渐变直接绘制（无 ImageFilter/saveLayer）
         Positioned.fill(
-          left: -20,
-          top: -20,
-          right: -20,
-          bottom: -20,
+          left: -36,
+          top: -36,
+          right: -36,
+          bottom: -36,
           child: FadeTransition(
             opacity: ambOpacity,
             child: RepaintBoundary(
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: night ? 30 : 26,
-                  sigmaY: night ? 30 : 26,
-                ),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(55),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [main, alt, third],
-                    ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      main.withValues(alpha: night ? 0.45 : 0.30),
+                      main.withValues(alpha: 0),
+                    ],
                   ),
                 ),
               ),
@@ -1495,46 +1472,189 @@ class _BreathingCoverState extends State<_BreathingCover>
           ),
         ),
       widget.child,
-      // 描边光环
-      Positioned.fill(
-        child: IgnorePointer(
-          child: FadeTransition(
-            opacity: ringOpacity,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: widget.radius,
-                border: Border.all(color: main, width: 2),
+      if (widget.circle) ...[
+        // 呼吸光晕：辅色外扩柔光
+        Positioned.fill(
+          left: -16,
+          top: -16,
+          right: -16,
+          bottom: -16,
+          child: IgnorePointer(
+            child: FadeTransition(
+              opacity: haloOpacity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: alt.withValues(alpha: night ? 0.8 : 0.55),
+                      blurRadius: night ? 36 : 26,
+                      spreadRadius: night ? 10 : 5,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
-      // 辅色光晕
-      Positioned.fill(
-        left: -8,
-        top: -8,
-        right: -8,
-        bottom: -8,
-        child: IgnorePointer(
-          child: FadeTransition(
-            opacity: haloOpacity,
-            child: Container(
+        // 液态玻璃环：半透明玻璃体 + 边缘亮边 + 内折射高光（静态层）
+        Positioned.fill(
+          left: -7,
+          top: -7,
+          right: -7,
+          bottom: -7,
+          child: IgnorePointer(
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: _inflated(widget.radius, 8),
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.18),
+                    Colors.white.withValues(alpha: 0.04),
+                    Colors.white.withValues(alpha: 0.12),
+                  ],
+                ),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
                 boxShadow: [
                   BoxShadow(
-                    color: alt.withValues(alpha: night ? 0.85 : 0.7),
-                    blurRadius: night ? 34 : 26,
-                    spreadRadius: night ? 9 : 4,
+                    color: main.withValues(alpha: night ? 0.45 : 0.30),
+                    blurRadius: 14,
                   ),
                 ],
               ),
             ),
           ),
         ),
-      ),
+        // 主光弧：取色主色 SweepGradient 描边圆环单向旋转
+        Positioned.fill(
+          left: -8,
+          top: -8,
+          right: -8,
+          bottom: -8,
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _arcA,
+              builder: (context, _) => CustomPaint(
+                painter: _LiquidArcPainter(
+                  angle: _arcA.value * 2 * math.pi,
+                  colors: [
+                    main.withValues(alpha: 0),
+                    main.withValues(alpha: 0),
+                    main.withValues(alpha: night ? 1.0 : 0.9),
+                    Colors.white,
+                    main.withValues(alpha: night ? 1.0 : 0.9),
+                    main.withValues(alpha: 0),
+                  ],
+                  stops: const [0, 0.5, 0.78, 0.90, 0.96, 1],
+                ),
+              ),
+            ),
+          ),
+        ),
+        // 辅光弧：反向旋转、短弧错位
+        Positioned.fill(
+          left: -8,
+          top: -8,
+          right: -8,
+          bottom: -8,
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _arcB,
+              builder: (context, _) => CustomPaint(
+                painter: _LiquidArcPainter(
+                  angle: -_arcB.value * 2 * math.pi,
+                  colors: [
+                    alt.withValues(alpha: 0),
+                    alt.withValues(alpha: 0),
+                    alt.withValues(alpha: 0),
+                    alt.withValues(alpha: night ? 0.9 : 0.75),
+                    Colors.white.withValues(alpha: 0.85),
+                    alt.withValues(alpha: 0),
+                  ],
+                  stops: const [0, 0.55, 0.80, 0.90, 0.97, 1],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ] else ...[
+        // 竖屏方形封面：保留描边光环 + 光晕呼吸
+        Positioned.fill(
+          child: IgnorePointer(
+            child: FadeTransition(
+              opacity: ringOpacity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: main, width: 2),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          left: -8,
+          top: -8,
+          right: -8,
+          bottom: -8,
+          child: IgnorePointer(
+            child: FadeTransition(
+              opacity: haloOpacity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(32),
+                  boxShadow: [
+                    BoxShadow(
+                      color: alt.withValues(alpha: night ? 0.85 : 0.7),
+                      blurRadius: night ? 34 : 26,
+                      spreadRadius: night ? 9 : 4,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     ];
 
     return Stack(clipBehavior: Clip.none, children: layers);
   }
+}
+
+/// 液态玻璃光弧：整圆描边 + SweepGradient shader，canvas 旋转驱动流动
+///（CustomPainter 直接绘制，无 saveLayer/blur）
+class _LiquidArcPainter extends CustomPainter {
+  _LiquidArcPainter({
+    required this.angle,
+    required this.colors,
+    required this.stops,
+  });
+
+  final double angle;
+  final List<Color> colors;
+  final List<double> stops;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final mid = size.shortestSide / 2 - 4; // 环带宽 8px：中线内收
+    if (mid <= 0) return;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8
+      ..shader = SweepGradient(colors: colors, stops: stops).createShader(rect);
+    canvas.save();
+    final c = rect.center;
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(angle);
+    canvas.translate(-c.dx, -c.dy);
+    canvas.drawCircle(c, mid, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LiquidArcPainter old) => old.angle != angle;
 }
