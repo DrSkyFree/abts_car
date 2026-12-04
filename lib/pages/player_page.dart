@@ -12,6 +12,7 @@ import '../core/theme/wide_mode.dart';
 import '../models/book.dart';
 import '../models/chapter.dart';
 import '../player/book_player.dart';
+import '../services/cover_palette.dart';
 import '../utils/format.dart';
 import '../widgets/book_cover.dart';
 import 'book_detail_page.dart';
@@ -190,7 +191,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           rc.maxWidth - 32,
                           math.min(rc.maxHeight, base),
                         );
-                        return _buildCover(book, maxSize: d, circle: true);
+                        return _buildCover(book, maxSize: d, rounded: true);
                       },
                     ),
                   ),
@@ -351,11 +352,10 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildCover(
     Book book, {
     double maxSize = double.infinity,
-    bool circle = false,
+    bool rounded = false,
   }) {
     final player = context.watch<BookPlayer>();
     final bounded = maxSize.isFinite;
-    final radius = BorderRadius.circular(circle ? maxSize / 2 : 24);
     return Center(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: bounded ? 16 : 40),
@@ -366,30 +366,46 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
           child: AspectRatio(
             aspectRatio: 1,
-            child: ClipOval(
-              // 车机版右侧封面为圆形：BoxFit.cover 从四边居中裁切后套圆
-              clipBehavior: circle ? Clip.antiAlias : Clip.none,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  BookCover(
-                    url: book.pic,
-                    borderRadius: circle ? BorderRadius.zero : radius,
-                  ),
-                  if (player.loading)
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        borderRadius: circle ? BorderRadius.zero : radius,
-                      ),
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: AppTheme.accent,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final side = constraints.biggest.shortestSide;
+                // 圆角正方形：弧度按黄金比例 φ⁻³ ≈ 0.236 取边长（黄金审美点，
+                // 接近人眼最舒适的图标圆角比率）；窄屏封面维持 24 固定圆角
+                final radius =
+                    BorderRadius.circular(rounded ? side * 0.236 : 24);
+                final content = Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    BookCover(
+                      url: book.pic,
+                      borderRadius: rounded ? radius : BorderRadius.circular(24),
+                    ),
+                    if (player.loading)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          borderRadius: radius,
+                        ),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: AppTheme.accent,
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
+                  ],
+                );
+                // 播放中封面流光动画（取色弥散+光环+光晕）；暂停恒定静止
+                return _BreathingCover(
+                  playing: player.isPlaying,
+                  isDark: Theme.of(context).brightness == Brightness.dark,
+                  rounded: rounded,
+                  coverUrl: book.pic,
+                  radius: radius,
+                  child: rounded
+                      ? ClipRRect(borderRadius: radius, child: content)
+                      : content,
+                );
+              },
             ),
           ),
         ),
@@ -1322,5 +1338,203 @@ class _Seek15Icon extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 播放中封面流光动画（亚克力模糊化方案）：
+///   - 弥散层：封面取色渐变的放大模糊副本（无黑色阴影），色彩向四周自然渐隐
+///   - 描边光环：取色主色 2px 环随播放呼吸
+///   - 光晕：取色辅色柔光，与光环相位相反形成流光感
+/// 日间收敛（blur 26 / 基线 0.5），夜间增强（blur 30 / 基线 0.85 / 光晕更大）；
+/// 暂停时 0.7s 平滑归位，静止无任何动画。
+class _BreathingCover extends StatefulWidget {
+  const _BreathingCover({
+    required this.playing,
+    required this.isDark,
+    required this.rounded,
+    required this.coverUrl,
+    required this.radius,
+    required this.child,
+  });
+
+  final bool playing;
+  final bool isDark;
+  final bool rounded;
+  final String coverUrl;
+  final BorderRadius radius;
+  final Widget child;
+
+  @override
+  State<_BreathingCover> createState() => _BreathingCoverState();
+}
+
+class _BreathingCoverState extends State<_BreathingCover>
+    with TickerProviderStateMixin {
+  late final List<AnimationController> _ctrls = [
+    // 光环：相位 0
+    AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    ),
+    // 光晕：相位差半周期，与光环交替明灭形成流光
+    AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+      value: 0.5,
+    ),
+    // 弥散层：相位差 1/4 周期，幅度小而缓
+    AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+      value: 0.25,
+    ),
+  ];
+
+  List<Color> _palette = CoverPalette.fallback;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.playing) _start();
+    CoverPalette.of(widget.coverUrl)
+        .then((c) { if (mounted) setState(() => _palette = c); });
+  }
+
+  @override
+  void didUpdateWidget(_BreathingCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.coverUrl != oldWidget.coverUrl) {
+      CoverPalette.of(widget.coverUrl)
+          .then((c) { if (mounted) setState(() => _palette = c); });
+    }
+    if (widget.playing == oldWidget.playing) return;
+    if (widget.playing) {
+      _start();
+    } else {
+      _stop();
+    }
+  }
+
+  void _start() {
+    for (final c in _ctrls) {
+      c.repeat(reverse: true);
+    }
+  }
+
+  void _stop() {
+    for (final c in _ctrls) {
+      c.animateTo(
+        0,
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  BorderRadius _inflated(BorderRadius r, double d) => BorderRadius.only(
+        topLeft: Radius.circular(r.topLeft.x + d),
+        topRight: Radius.circular(r.topRight.x + d),
+        bottomLeft: Radius.circular(r.bottomLeft.x + d),
+        bottomRight: Radius.circular(r.bottomRight.x + d),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final night = widget.isDark;
+    final main = _palette[0];
+    final alt = _palette[1];
+    final third = _palette[2];
+    final curve = Curves.easeInOut;
+
+    final ringOpacity = Tween<double>(begin: 0.12, end: 1.0).animate(
+      CurvedAnimation(parent: _ctrls[0], curve: curve),
+    );
+    final haloOpacity = Tween<double>(begin: 0.05, end: 1.0).animate(
+      CurvedAnimation(parent: _ctrls[1], curve: curve),
+    );
+    final ambBase = night ? 0.85 : 0.5;
+    final ambOpacity = Tween<double>(begin: ambBase, end: 1.0).animate(
+      CurvedAnimation(parent: _ctrls[2], curve: curve),
+    );
+
+    final layers = <Widget>[
+      if (widget.rounded)
+        Positioned.fill(
+          left: -20,
+          top: -20,
+          right: -20,
+          bottom: -20,
+          child: FadeTransition(
+            opacity: ambOpacity,
+            child: RepaintBoundary(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: night ? 30 : 26,
+                  sigmaY: night ? 30 : 26,
+                ),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(55),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [main, alt, third],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      widget.child,
+      // 描边光环
+      Positioned.fill(
+        child: IgnorePointer(
+          child: FadeTransition(
+            opacity: ringOpacity,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: widget.radius,
+                border: Border.all(color: main, width: 2),
+              ),
+            ),
+          ),
+        ),
+      ),
+      // 辅色光晕
+      Positioned.fill(
+        left: -8,
+        top: -8,
+        right: -8,
+        bottom: -8,
+        child: IgnorePointer(
+          child: FadeTransition(
+            opacity: haloOpacity,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: _inflated(widget.radius, 8),
+                boxShadow: [
+                  BoxShadow(
+                    color: alt.withValues(alpha: night ? 0.85 : 0.7),
+                    blurRadius: night ? 34 : 26,
+                    spreadRadius: night ? 9 : 4,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+
+    return Stack(clipBehavior: Clip.none, children: layers);
   }
 }
