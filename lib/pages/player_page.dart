@@ -1471,33 +1471,9 @@ class _BreathingCoverState extends State<_BreathingCover>
             ),
           ),
         ),
-      widget.child,
-      if (widget.circle) ...[
-        // 呼吸光晕：辅色外扩柔光
-        Positioned.fill(
-          left: -16,
-          top: -16,
-          right: -16,
-          bottom: -16,
-          child: IgnorePointer(
-            child: FadeTransition(
-              opacity: haloOpacity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: alt.withValues(alpha: night ? 0.8 : 0.55),
-                      blurRadius: night ? 36 : 26,
-                      spreadRadius: night ? 10 : 5,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        // 液态玻璃环：半透明玻璃体 + 边缘亮边 + 内折射高光（静态层）
+      if (widget.circle)
+        // 液态玻璃环：置于封面下方，仅外圈 7px 玻璃厚度外露，
+        // 不遮挡封面本体（外缘亮边 + 内侧高光 + 外发光）
         Positioned.fill(
           left: -7,
           top: -7,
@@ -1523,6 +1499,32 @@ class _BreathingCoverState extends State<_BreathingCover>
                     blurRadius: 14,
                   ),
                 ],
+              ),
+            ),
+          ),
+        ),
+      widget.child,
+      if (widget.circle) ...[
+        // 呼吸光晕：辅色外扩柔光
+        Positioned.fill(
+          left: -16,
+          top: -16,
+          right: -16,
+          bottom: -16,
+          child: IgnorePointer(
+            child: FadeTransition(
+              opacity: haloOpacity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: alt.withValues(alpha: night ? 0.8 : 0.55),
+                      blurRadius: night ? 36 : 26,
+                      spreadRadius: night ? 10 : 5,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
