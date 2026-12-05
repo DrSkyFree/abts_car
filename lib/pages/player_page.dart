@@ -1438,10 +1438,10 @@ class _BreathingCoverState extends State<_BreathingCover>
     final alt = _palette[1];
 
     final curve = Curves.easeInOut;
-    final ambBase = night ? 0.55 : 0.28;
-    final ambOpacity = Tween<double>(begin: ambBase, end: night ? 0.9 : 0.6)
+    final ambBase = night ? 0.55 : 0.22;
+    final ambOpacity = Tween<double>(begin: ambBase, end: night ? 0.9 : 0.5)
         .animate(CurvedAnimation(parent: _breath, curve: curve));
-    final haloOpacity = Tween<double>(begin: night ? 0.35 : 0.18, end: 1.0)
+    final haloOpacity = Tween<double>(begin: night ? 0.35 : 0.15, end: 1.0)
         .animate(CurvedAnimation(parent: _breath, curve: curve));
     final ringOpacity = Tween<double>(begin: 0.12, end: 1.0)
         .animate(CurvedAnimation(parent: _breath, curve: curve));
@@ -1462,7 +1462,7 @@ class _BreathingCoverState extends State<_BreathingCover>
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      main.withValues(alpha: night ? 0.45 : 0.30),
+                      main.withValues(alpha: night ? 0.45 : 0.20),
                       main.withValues(alpha: 0),
                     ],
                   ),
@@ -1487,15 +1487,15 @@ class _BreathingCoverState extends State<_BreathingCover>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Colors.white.withValues(alpha: 0.18),
-                    Colors.white.withValues(alpha: 0.04),
-                    Colors.white.withValues(alpha: 0.12),
+                    Colors.white.withValues(alpha: 0.14),
+                    Colors.white.withValues(alpha: 0.03),
+                    Colors.white.withValues(alpha: 0.10),
                   ],
                 ),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
                 boxShadow: [
                   BoxShadow(
-                    color: main.withValues(alpha: night ? 0.45 : 0.30),
+                    color: main.withValues(alpha: night ? 0.45 : 0.22),
                     blurRadius: 14,
                   ),
                 ],
@@ -1503,7 +1503,6 @@ class _BreathingCoverState extends State<_BreathingCover>
             ),
           ),
         ),
-      widget.child,
       if (widget.circle) ...[
         // 呼吸光晕：辅色外扩柔光
         Positioned.fill(
@@ -1519,7 +1518,7 @@ class _BreathingCoverState extends State<_BreathingCover>
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: alt.withValues(alpha: night ? 0.8 : 0.55),
+                      color: alt.withValues(alpha: night ? 0.8 : 0.45),
                       blurRadius: night ? 36 : 26,
                       spreadRadius: night ? 10 : 5,
                     ),
@@ -1581,7 +1580,11 @@ class _BreathingCoverState extends State<_BreathingCover>
             ),
           ),
         ),
-      ] else ...[
+      ],
+      // 封面本体置顶：弥散/光晕/玻璃环/光弧全部画在封面之下，
+      // 封面像素不被任何半透明层覆盖，保证真实清晰
+      widget.child,
+      if (!widget.circle) ...[
         // 竖屏方形封面：保留描边光环 + 光晕呼吸
         Positioned.fill(
           child: IgnorePointer(
