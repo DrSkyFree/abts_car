@@ -1383,6 +1383,12 @@ class _BreathingCoverState extends State<_BreathingCover>
     duration: const Duration(milliseconds: 2400),
     value: 0.3,
   );
+  // 外层大范围弥散：更慢的呼吸（3.6s）错相，让过渡更绵长
+  late final _breathFar = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3600),
+    value: 0.4,
+  );
 
   List<Color> _palette = CoverPalette.fallback;
 
@@ -1415,12 +1421,14 @@ class _BreathingCoverState extends State<_BreathingCover>
     _arcA.repeat();
     _arcB.repeat();
     _breath.repeat(reverse: true);
+    _breathFar.repeat(reverse: true);
   }
 
   void _stop() {
     _arcA.stop();
     _arcB.stop();
     _breath.stop();
+    _breathFar.stop();
   }
 
   @override
@@ -1428,32 +1436,64 @@ class _BreathingCoverState extends State<_BreathingCover>
     _arcA.dispose();
     _arcB.dispose();
     _breath.dispose();
+    _breathFar.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final night = widget.isDark;
-    final main = _palette[0];
-    final alt = _palette[1];
+    // 取色对比度校正：浅色封面在白底、深色封面在深底上也能保证流光可见
+    final palette = CoverPalette.adjustFor(_palette, night: night);
+    final main = palette[0];
+    final alt = palette[1];
+    final third = palette[2];
 
     final curve = Curves.easeInOut;
-    final ambBase = night ? 0.55 : 0.22;
-    final ambOpacity = Tween<double>(begin: ambBase, end: night ? 0.9 : 0.5)
+    final ambOpacity = Tween<double>(begin: night ? 0.5 : 0.35, end: night ? 1.0 : 0.7)
         .animate(CurvedAnimation(parent: _breath, curve: curve));
-    final haloOpacity = Tween<double>(begin: night ? 0.35 : 0.15, end: 1.0)
+    final ambFarOpacity = Tween<double>(begin: night ? 0.4 : 0.3, end: night ? 0.85 : 0.6)
+        .animate(CurvedAnimation(parent: _breathFar, curve: curve));
+    final haloOpacity = Tween<double>(begin: night ? 0.35 : 0.2, end: night ? 1.0 : 0.75)
         .animate(CurvedAnimation(parent: _breath, curve: curve));
     final ringOpacity = Tween<double>(begin: 0.12, end: 1.0)
         .animate(CurvedAnimation(parent: _breath, curve: curve));
 
     final layers = <Widget>[
-      if (widget.circle)
-        // 弥散氛围层：取色径向渐变直接绘制（无 ImageFilter/saveLayer）
+      if (widget.circle) ...[
+        // 弥散氛围外层：超大范围柔和径向渐变（慢呼吸错相），拉长过渡带
         Positioned.fill(
-          left: -36,
-          top: -36,
-          right: -36,
-          bottom: -36,
+          left: -86,
+          top: -86,
+          right: -86,
+          bottom: -86,
+          child: FadeTransition(
+            opacity: ambFarOpacity,
+            child: RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      main.withValues(alpha: 0.18),
+                      main.withValues(alpha: 0.10),
+                      alt.withValues(alpha: 0.06),
+                      third.withValues(alpha: 0.03),
+                      main.withValues(alpha: 0),
+                    ],
+                    stops: const [0, 0.35, 0.62, 0.82, 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        // 弥散氛围内层：四色标径向渐变平滑过渡（无 ImageFilter/saveLayer）
+        Positioned.fill(
+          left: -44,
+          top: -44,
+          right: -44,
+          bottom: -44,
           child: FadeTransition(
             opacity: ambOpacity,
             child: RepaintBoundary(
@@ -1462,15 +1502,20 @@ class _BreathingCoverState extends State<_BreathingCover>
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      main.withValues(alpha: night ? 0.45 : 0.20),
+                      main.withValues(alpha: 0.40),
+                      main.withValues(alpha: 0.22),
+                      alt.withValues(alpha: 0.12),
+                      third.withValues(alpha: 0.05),
                       main.withValues(alpha: 0),
                     ],
+                    stops: const [0, 0.30, 0.56, 0.80, 1],
                   ),
                 ),
               ),
             ),
           ),
         ),
+      ],
       if (widget.circle)
         // 液态玻璃环：置于封面下方，仅外圈 7px 玻璃厚度外露，
         // 不遮挡封面本体（外缘亮边 + 内侧高光 + 外发光）
@@ -1504,12 +1549,13 @@ class _BreathingCoverState extends State<_BreathingCover>
           ),
         ),
       if (widget.circle) ...[
-        // 呼吸光晕：辅色外扩柔光
+        // 呼吸光晕：五层渐进衰减（20/44/76/110/150px，alpha 逐层减半
+        // 模拟平滑光衰减），夜间增强
         Positioned.fill(
-          left: -16,
-          top: -16,
-          right: -16,
-          bottom: -16,
+          left: -20,
+          top: -20,
+          right: -20,
+          bottom: -20,
           child: IgnorePointer(
             child: FadeTransition(
               opacity: haloOpacity,
@@ -1518,9 +1564,29 @@ class _BreathingCoverState extends State<_BreathingCover>
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: alt.withValues(alpha: night ? 0.8 : 0.45),
-                      blurRadius: night ? 36 : 26,
-                      spreadRadius: night ? 10 : 5,
+                      color: main.withValues(alpha: night ? 0.70 : 0.55),
+                      blurRadius: 20,
+                      spreadRadius: 4,
+                    ),
+                    BoxShadow(
+                      color: main.withValues(alpha: night ? 0.48 : 0.38),
+                      blurRadius: 44,
+                      spreadRadius: 14,
+                    ),
+                    BoxShadow(
+                      color: alt.withValues(alpha: night ? 0.34 : 0.26),
+                      blurRadius: 76,
+                      spreadRadius: 30,
+                    ),
+                    BoxShadow(
+                      color: alt.withValues(alpha: night ? 0.20 : 0.16),
+                      blurRadius: 110,
+                      spreadRadius: 52,
+                    ),
+                    BoxShadow(
+                      color: third.withValues(alpha: night ? 0.12 : 0.10),
+                      blurRadius: 150,
+                      spreadRadius: 80,
                     ),
                   ],
                 ),
@@ -1528,7 +1594,7 @@ class _BreathingCoverState extends State<_BreathingCover>
             ),
           ),
         ),
-        // 主光弧：取色主色 SweepGradient 描边圆环单向旋转
+        // 主光弧：三色长弧（主色渐入→高光→辅色→第三色渐出），单向旋转
         Positioned.fill(
           left: -8,
           top: -8,
@@ -1543,18 +1609,21 @@ class _BreathingCoverState extends State<_BreathingCover>
                   colors: [
                     main.withValues(alpha: 0),
                     main.withValues(alpha: 0),
-                    main.withValues(alpha: night ? 1.0 : 0.9),
-                    Colors.white,
-                    main.withValues(alpha: night ? 1.0 : 0.9),
+                    main.withValues(alpha: 0.55),
+                    night
+                        ? Colors.white
+                        : third.withValues(alpha: 0.90),
+                    alt.withValues(alpha: 0.85),
+                    third.withValues(alpha: 0.55),
                     main.withValues(alpha: 0),
                   ],
-                  stops: const [0, 0.5, 0.78, 0.90, 0.96, 1],
+                  stops: const [0, 0.53, 0.65, 0.77, 0.86, 0.93, 1],
                 ),
               ),
             ),
           ),
         ),
-        // 辅光弧：反向旋转、短弧错位
+        // 辅光弧：反向旋转、短弧错位（辅色→第三色）
         Positioned.fill(
           left: -8,
           top: -8,
@@ -1570,11 +1639,14 @@ class _BreathingCoverState extends State<_BreathingCover>
                     alt.withValues(alpha: 0),
                     alt.withValues(alpha: 0),
                     alt.withValues(alpha: 0),
-                    alt.withValues(alpha: night ? 0.9 : 0.75),
-                    Colors.white.withValues(alpha: 0.85),
+                    alt.withValues(alpha: 0.50),
+                    third.withValues(alpha: 0.75),
+                    night
+                        ? Colors.white.withValues(alpha: 0.5)
+                        : alt.withValues(alpha: 0.55),
                     alt.withValues(alpha: 0),
                   ],
-                  stops: const [0, 0.55, 0.80, 0.90, 0.97, 1],
+                  stops: const [0, 0.55, 0.67, 0.79, 0.89, 0.94, 1],
                 ),
               ),
             ),

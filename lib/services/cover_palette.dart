@@ -61,4 +61,25 @@ class CoverPalette {
         main;
     return [main, alt, third];
   }
+
+  /// 取色对比度校正：封面取到接近页面背景色的颜色（日间白底上的
+  /// 白/浅色、夜间深底上的深色）时，流光会隐身。
+  /// 锁定色相只调明度/饱和度——日间把过浅的颜色压入中深明度区间，
+  /// 夜间把过深的颜色提入中亮区间；饱和度低于阈值的灰白系仅调明度，
+  /// 不强行染色。对比度达标的颜色原样保留。
+  static List<Color> adjustFor(List<Color> colors, {required bool night}) {
+    return colors.map((c) {
+      final hsl = HSLColor.fromColor(c);
+      var l = hsl.lightness;
+      var s = hsl.saturation;
+      if (s < 0.1) {
+        // 灰白系：不染色，仅调明度保证可见
+        l = night ? (l < 0.55 ? 0.62 : l) : (l > 0.6 ? 0.45 : l);
+      } else {
+        l = night ? (l < 0.55 ? 0.58 : l) : (l > 0.58 ? 0.50 : l);
+        s = s.clamp(0.30, 1.0);
+      }
+      return hsl.withLightness(l).withSaturation(s).toColor();
+    }).toList();
+  }
 }
