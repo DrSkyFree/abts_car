@@ -89,12 +89,17 @@ jobs:
         run: flutter pub get
 
       # analyze/test 不在 CI 重复执行：推送前已在本地完成 flutter analyze lib
-      # （必要验证本地做，CI 只负责打包发布），缩短发版耗时
+      # （必要验证本地做，CI 只负责打包发布），缩短发版耗时。
+      # 体积优化：只构建 arm64-v8a + x86_64（不再发行 arm32 与 universal），
+      # --obfuscate + --split-debug-info 混淆 Dart 快照并把调试符号拆出包外。
+      # 车机中控均为 64 位（arm64 为主，x86_64 仅个别盒子），arm32 无目标设备。
       - name: Build release APKs
         if: steps.guard.outputs.new == 'true'
         run: |
-          flutter build apk --release --split-per-abi --no-pub
-          flutter build apk --release --no-pub
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm64,android-x64 \
+            --obfuscate --split-debug-info=build/symbols \
+            --no-pub
 
       - name: Rename APKs
         if: steps.guard.outputs.new == 'true'
@@ -102,10 +107,9 @@ jobs:
           cd build/app/outputs/flutter-apk
           V="v${{ steps.ver.outputs.version }}"
           mv app-arm64-v8a-release.apk "abts_car-$V-arm64-v8a.apk"
-          mv app-armeabi-v7a-release.apk "abts_car-$V-armeabi-v7a.apk"
           mv app-x86_64-release.apk "abts_car-$V-x86_64.apk"
-          mv app-release.apk "abts_car-$V-universal.apk"
           ls -lh *.apk
+          ls -lh ../../../../symbols 2>/dev/null || true
 
       - name: Upload build artifact
         if: steps.guard.outputs.new == 'true'
@@ -113,6 +117,15 @@ jobs:
         with:
           name: abts-apk-v${{ steps.ver.outputs.version }}
           path: build/app/outputs/flutter-apk/*.apk
+
+      # 混淆后的调试符号：仅存 CI artifact（不上 Release），崩溃栈反混淆时用
+      - name: Upload debug symbols
+        if: steps.guard.outputs.new == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: abts-symbols-v${{ steps.ver.outputs.version }}
+          path: build/symbols
+          retention-days: 90
 
       # 「本次更新」自动生成：上次 tag 到当前 commit 的全部提交说明，
       # 保证更新日志永远对应当前版本的实际变动（不要手写固定文案！）
@@ -143,11 +156,11 @@ jobs:
             echo ""
             echo "### 安装说明"
             echo ""
-            echo "- 车机请优先下载 \`arm64-v8a\`；不确定架构时选 \`universal\`"
+            echo "- 车机请下载 \`arm64-v8a\`（主发包）；\`x86_64\` 仅用于特殊架构车机盒子"
             echo "- APK 文件名统一以 \`abts_car-\` 开头，仅文件名变化，不影响安装与升级"
             echo "- 首次从官方版切换过来时签名不同，需先卸载旧版本（书架与进度会清空）"
             echo ""
-            echo "通用包：\`abts_car-v$VERSION-universal.apk\`"
+            echo "自 v1.4.52 起不再发行 arm32 与 universal 包，历史版本仍可在往期 Release 下载。"
           } > release_body.md
           cat release_body.md
 

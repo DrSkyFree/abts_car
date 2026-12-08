@@ -61,6 +61,10 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // 体积优化：R8 代码收缩 + 未用资源剔除（配合 proguard-rules.pro
+            // 中各插件的 keep 规则；配合 CI 的 --obfuscate --split-debug-info）
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
