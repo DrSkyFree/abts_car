@@ -2,11 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/theme/wide_mode.dart';
 import '../pages/player_page.dart';
 import '../player/book_player.dart';
 import 'marquee_text.dart';
 
-/// 底部迷你播放条
+/// 底部迷你播放条：悬浮胶囊形态
+///
+/// - 宽屏形态（车机/平板/手机横屏）：宽取内容区 61.8%（黄金比）、横向居中、
+///   底部悬浮 12px；
+/// - 竖屏窄形态：左右 12px 边距、距底导航上沿 10px；
+/// - 胶囊高 92，明显大于播放按钮外围直径（62 按钮 + 光晕 ≈76），上下留足
+///   呼吸空间，避免「刚刚框住」的局促感；
+/// - 明暗双模式：浅色补一圈极淡描边保证白胶囊在浅底上的边界辨识度，
+///   深色靠阴影分层；按钮光晕浅色下减弱，可见但不刺眼。
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
@@ -23,78 +32,89 @@ class MiniPlayer extends StatelessWidget {
       fontWeight: FontWeight.w600,
       color: AppTheme.textMain,
     );
-    final subStyle = TextStyle(
-      fontSize: 12.5,
-      color: AppTheme.textMain.withValues(alpha: 0.7),
-    );
+    final subStyle = TextStyle(fontSize: 12.5, color: AppTheme.textSub);
 
-    // 上沿边界：柔和渐隐阴影负责「自然过渡」，0.6px 细线负责「清晰辨识」，
-    // 替代原来整根 1px 硬分隔线造成的生硬切割感
-    final shadow = Colors.black.withValues(
-      alpha: AppTheme.isDark ? 0.30 : 0.08,
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          height: 12,
+    const capsuleH = 92.0;
+    final bar = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: () {
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
+        },
+        child: Container(
+          height: capsuleH,
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [shadow.withValues(alpha: 0), shadow],
-            ),
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(capsuleH / 2),
+            border: Border.all(color: AppTheme.divider, width: 0.6),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: AppTheme.isDark ? 0.45 : 0.14,
+                ),
+                blurRadius: 22,
+                offset: const Offset(0, 6),
+              ),
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: AppTheme.isDark ? 0.25 : 0.06,
+                ),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ),
-        Material(
-          color: AppTheme.surface,
-          child: InkWell(
-            onTap: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: AppTheme.divider, width: 0.6),
+          padding: const EdgeInsets.fromLTRB(16, 15, 18, 15),
+          child: Row(
+            children: [
+              // 主驾在左：播放/暂停放最左侧，伸手就能按到
+              _MiniPlayButton(player: player),
+              // 按钮与文字之间留出足够呼吸感
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MarqueeText(player.book!.cleanTitle, style: titleStyle),
+                    if (chapter != null) ...[
+                      const SizedBox(height: 3),
+                      MarqueeText(
+                        '第 ${chapter.page} 章 · ${chapter.part}',
+                        style: subStyle,
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
-              child: Row(
-                children: [
-                  // 主驾在左：播放/暂停放最左侧，伸手就能按到
-                  _MiniPlayButton(player: player),
-                  // 按钮与文字之间留出足够呼吸感
-                  const SizedBox(width: 22),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        MarqueeText(player.book!.cleanTitle, style: titleStyle),
-                        if (chapter != null) ...[
-                          const SizedBox(height: 3),
-                          MarqueeText(
-                            '第 ${chapter.page} 章 · ${chapter.part}',
-                            style: subStyle,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Icon(
-                    Icons.keyboard_arrow_up_rounded,
-                    size: 30,
-                    color: AppTheme.textHint,
-                  ),
-                ],
+              const SizedBox(width: 10),
+              Icon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 30,
+                color: AppTheme.textHint,
               ),
-            ),
+            ],
           ),
         ),
-      ],
+      ),
+    );
+
+    if (WideMode.useWideLayout(context)) {
+      // 宽屏：黄金比宽度 + 横向居中 + 底部悬浮 12px
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Center(
+          child: FractionallySizedBox(widthFactor: 0.618, child: bar),
+        ),
+      );
+    }
+    // 竖屏窄形态：左右 12px 边距、距底导航上沿 10px
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: bar,
     );
   }
 }
@@ -125,9 +145,12 @@ class _MiniPlayButton extends StatelessWidget {
                 Color.lerp(AppTheme.accent, Colors.black, 0.26)!,
               ],
             ),
+            // 光晕：夜间更明显（深底上氛围光），日间减弱避免刺眼
             boxShadow: [
               BoxShadow(
-                color: AppTheme.accent.withValues(alpha: 0.40),
+                color: AppTheme.accent.withValues(
+                  alpha: AppTheme.isDark ? 0.40 : 0.22,
+                ),
                 blurRadius: 18,
                 offset: const Offset(0, 5),
               ),

@@ -141,7 +141,7 @@ class _HomeShellState extends State<HomeShell> {
                     end: Alignment.centerRight,
                     colors: [
                       Colors.black.withValues(
-                        alpha: AppTheme.isDark ? 0.30 : 0.08,
+                        alpha: AppTheme.isDark ? 0.42 : 0.16,
                       ),
                       Colors.black.withValues(alpha: 0),
                     ],
