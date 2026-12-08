@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -46,6 +47,7 @@ class DisplaySettings extends ChangeNotifier {
   static const _kMarginLeft = 'display_margin_left';
   static const _kMarginRight = 'display_margin_right';
   static const _kFullscreen = 'display_fullscreen';
+  static const _kAutoResolution = 'display_auto_resolution';
 
   // 可调范围（界面缩放同时作用于按钮、列表、封面等所有 dp 尺寸）
   static const double minScale = 0.7;
@@ -55,6 +57,20 @@ class DisplaySettings extends ChangeNotifier {
   static const double minCoverScale = 0.6;
   static const double maxCoverScale = 1.3;
   static const double maxMargin = 30;
+
+  // ---- 分辨率智能适配（移植 LMPlayer 方案）----
+  // 设计基准：1080p@2x 的逻辑画布 960×540dp。
+  // densityScale = clamp(min(宽dp/960, 高dp/540), 0.64, 1.48)，运行时把
+  // 任意分辨率/密度归一化到等效画布：720p 元素不至于遮挡、4K 不至于过小。
+  static const double adaptBaseW = 960;
+  static const double adaptBaseH = 540;
+  static const double adaptMinScale = 0.64;
+  static const double adaptMaxScale = 1.48;
+
+  // 「缩放」滑杆（0.7~1.4）与智能适配系数（0.64~1.48）互补叠加，
+  // 合成后的总缩放再钳制一次，防止两个极值相乘把布局推崩。
+  static const double minTotalZoom = 0.45;
+  static const double maxTotalZoom = 2.0;
 
   DeviceProfile _device = DeviceProfile.phone;
   double _scale = 1.0;
@@ -68,6 +84,17 @@ class DisplaySettings extends ChangeNotifier {
   /// 全屏模式：隐藏系统状态栏/导航栏（沉浸式），开启后四周边距不再生效
   bool _fullscreen = false;
 
+  /// 分辨率智能适配：按屏幕分辨率自动归一化界面密度（默认关，
+  /// 不影响已手动调好布局的用户；开启后与「缩放」滑杆互补叠加）
+  bool _autoResolution = false;
+
+  /// 当前实际生效的总缩放（= 缩放滑杆 × 适配系数，合成后钳制）。
+  /// 由 DisplayFrame 在每帧 build 时回写，供封面列数等需要把
+  /// 逻辑尺寸换算回物理尺寸的地方读取；不触发 notifyListeners。
+  /// 未回写前回退为 scale（等价于未启用适配）。
+  double? _effectiveZoom;
+  double get currentZoom => _effectiveZoom ?? _scale;
+
   /// 全屏后仍然存在的系统状态栏高度（逻辑像素）。
   ///
   /// 部分车机的状态栏由厂商常驻覆盖层绘制，应用无法隐藏；此时把内容整体
@@ -77,6 +104,7 @@ class DisplaySettings extends ChangeNotifier {
   DeviceProfile get device => _device;
   bool get isCar => _device == DeviceProfile.car;
   bool get fullscreen => _fullscreen;
+  bool get autoResolution => _autoResolution;
 
   /// 全屏下需要避让的常驻状态栏高度（逻辑像素）
   double get systemBarTop => _systemBarTop;
@@ -131,6 +159,7 @@ class DisplaySettings extends ChangeNotifier {
     _marginLeft = sp.getDouble(_kMarginLeft) ?? 0;
     _marginRight = sp.getDouble(_kMarginRight) ?? 0;
     _fullscreen = sp.getBool(_kFullscreen) ?? false;
+    _autoResolution = sp.getBool(_kAutoResolution) ?? false;
     // 启动时把全屏状态同步给原生（沉浸式需要原生侧设置窗口 flag）
     await _applyFullscreen();
   }
@@ -263,7 +292,48 @@ class DisplaySettings extends ChangeNotifier {
     await sp.setDouble(_kMarginLeft, _marginLeft);
     await sp.setDouble(_kMarginRight, _marginRight);
     await sp.setBool(_kFullscreen, _fullscreen);
+    await sp.setBool(_kAutoResolution, _autoResolution);
   }
+
+  /// 分辨率智能适配系数：以 960×540dp 设计基准归一化当前屏幕
+  /// （min 取更受限的边；钳制 0.64~1.48 保证极端屏不过分畸变）
+  double adaptScaleFor(Size physical) {
+    if (!_autoResolution) return 1.0;
+    final w = physical.width <= 0 ? 1.0 : physical.width;
+    final h = physical.height <= 0 ? 1.0 : physical.height;
+    return (math.min(w / adaptBaseW, h / adaptBaseH))
+        .clamp(adaptMinScale, adaptMaxScale)
+        .toDouble();
+  }
+
+  /// 实际生效的总缩放 = 用户「缩放」滑杆 × 智能适配系数。
+  /// 两者互补叠加（滑杆管个人偏好微调，适配管分辨率归一化），
+  /// 合成后钳制防冲突。
+  double effectiveZoomFor(Size physical) {
+    final total = _scale * adaptScaleFor(physical);
+    return total.clamp(minTotalZoom, maxTotalZoom).toDouble();
+  }
+
+  /// 供 DisplayFrame 每帧回写当前生效缩放（不触发重建，避免构建循环）
+  void updateEffectiveZoom(double v) => _effectiveZoom = v;
+
+  /// 清除回写值（测试隔离用：无 DisplayFrame 时回退为 scale）
+  void clearEffectiveZoom() => _effectiveZoom = null;
+
+  /// 设置页摘要（LMPlayer m() 风格）：1920×720px · 等效 1440×540dp (133%)
+  String adaptSummary(Size physical) {
+    final w = physical.width.round();
+    final h = physical.height.round();
+    if (!_autoResolution) return '$w×${h}px · 未启用适配';
+    final s = adaptScaleFor(physical);
+    final zoom = effectiveZoomFor(physical);
+    final ew = (physical.width / zoom).round();
+    final eh = (physical.height / zoom).round();
+    return '$w×${h}px · 等效 $ew×${eh}dp (${(s * 100).round()}%)';
+  }
+
+  /// 开关分辨率智能适配（即时生效：DisplayFrame 响应 notifyListeners 重算缩放）
+  Future<void> setAutoResolution(bool v) => _set(() => _autoResolution = v);
 
   /// 关闭进程并重新拉起应用（车机模式切换后让布局彻底重建）
   Future<void> restartApp() async {

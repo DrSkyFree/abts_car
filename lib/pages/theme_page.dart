@@ -114,6 +114,28 @@ class ThemePage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               _sectionTitle('屏幕'),
+              // 分辨率智能适配：按屏幕分辨率自动归一化界面密度。
+              // 与下方「屏幕缩放与边距调整」互补——适配管分辨率归一化，
+              // 滑杆/边距管个人偏好与安全区，叠加合成互不冲突
+              SwitchListTile(
+                secondary: Icon(
+                  Icons.settings_overscan_rounded,
+                  color: AppTheme.accent,
+                ),
+                title: Text(
+                  '分辨率智能适配',
+                  style: TextStyle(fontSize: 14, color: AppTheme.textMain),
+                ),
+                subtitle: Text(
+                  '自动按屏幕分辨率与 DPI 归一化界面大小，防止 720p 车机遮挡、'
+                  '4K 过小（横屏推荐）。\n'
+                  '当前：${ds.adaptSummary(MediaQuery.sizeOf(context))}',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSub),
+                ),
+                value: ds.autoResolution,
+                activeThumbColor: AppTheme.accent,
+                onChanged: (v) => ds.setAutoResolution(v),
+              ),
               ListTile(
                 leading: Icon(
                   Icons.aspect_ratio_rounded,

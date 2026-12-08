@@ -14,6 +14,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await ds.setDevice(DeviceProfile.phone);
     await ds.resetToPreset();
+    // DisplayFrame 未跑的用例不该继承上一用例回写的生效缩放
+    ds.clearEffectiveZoom();
   });
 
   group('车机预设', () {

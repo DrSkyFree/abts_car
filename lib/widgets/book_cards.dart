@@ -19,7 +19,8 @@ import 'book_cover.dart';
 int bookGridColumns(BuildContext context, {double? availableHeight}) {
   final ds = DisplaySettings.instance;
   final size = MediaQuery.sizeOf(context);
-  final w = size.width * ds.scale / ds.coverScale;
+  // currentZoom = 用户缩放滑杆 × 分辨率智能适配系数（DisplayFrame 每帧回写）
+  final w = size.width * ds.currentZoom / ds.coverScale;
 
   int cols;
   if (w >= 2400) {

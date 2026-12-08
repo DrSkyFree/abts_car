@@ -21,7 +21,8 @@ class DisplayFrame extends StatelessWidget {
     final insets = ds.insetsFor(physical);
     final availW = (physical.width - insets.horizontal).clamp(1.0, physical.width);
     final availH = (physical.height - insets.vertical).clamp(1.0, physical.height);
-    return Size(availW / ds.scale, availH / ds.scale);
+    final zoom = ds.effectiveZoomFor(physical);
+    return Size(availW / zoom, availH / zoom);
   }
 
   @override
@@ -45,7 +46,11 @@ class DisplayFrame extends StatelessWidget {
         insets.bottom > 0 ||
         insets.left > 0 ||
         insets.right > 0;
-    final zoom = ds.scale;
+    // 实际生效缩放 = 用户「缩放」滑杆 × 分辨率智能适配系数
+    //（互补叠加、合成钳制，见 DisplaySettings.effectiveZoomFor）
+    final zoom = ds.effectiveZoomFor(mq.size);
+    // 回写当前生效缩放，供封面列数等逻辑尺寸↔物理尺寸换算使用
+    ds.updateEffectiveZoom(zoom);
 
     // 系统上报的内边距是外层物理尺寸，换算到缩放后的逻辑坐标系；
     // 车机拿不到状态栏留白（padding 为 0），由用户设置的边距补足。
