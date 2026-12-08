@@ -1405,7 +1405,9 @@ class BookPlayer extends ChangeNotifier {
     final h = _audioHandler;
     if (h == null) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && now - _lastStatePush < 500) return;
+    // 1s 节流：playbackState.add 会连带刷新系统媒体通知（进度条），
+    // 推得过频在车机上产生持续 IPC/通知开销；秒级刷新肉眼不可感知。
+    if (!force && now - _lastStatePush < 1000) return;
     _lastStatePush = now;
 
     final playing = _player.state.playing;

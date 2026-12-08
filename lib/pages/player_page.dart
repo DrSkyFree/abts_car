@@ -1583,36 +1583,40 @@ class _BreathingCoverState extends State<_BreathingCover>
           child: IgnorePointer(
             child: FadeTransition(
               opacity: haloOpacity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: main.withValues(alpha: night ? 0.70 : 0.55),
-                      blurRadius: 20,
-                      spreadRadius: 4,
-                    ),
-                    BoxShadow(
-                      color: main.withValues(alpha: night ? 0.48 : 0.38),
-                      blurRadius: 44,
-                      spreadRadius: 14,
-                    ),
-                    BoxShadow(
-                      color: alt.withValues(alpha: night ? 0.34 : 0.26),
-                      blurRadius: 76,
-                      spreadRadius: 30,
-                    ),
-                    BoxShadow(
-                      color: alt.withValues(alpha: night ? 0.20 : 0.16),
-                      blurRadius: 110,
-                      spreadRadius: 52,
-                    ),
-                    BoxShadow(
-                      color: third.withValues(alpha: night ? 0.12 : 0.10),
-                      blurRadius: 150,
-                      spreadRadius: 80,
-                    ),
-                  ],
+              // RepaintBoundary：多层 BoxShadow 的大半径模糊只栅格化一次并缓存，
+              // 呼吸动画每帧仅改图层透明度，不再逐帧重算模糊（车机渲染大头）
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: main.withValues(alpha: night ? 0.70 : 0.55),
+                        blurRadius: 20,
+                        spreadRadius: 4,
+                      ),
+                      BoxShadow(
+                        color: main.withValues(alpha: night ? 0.48 : 0.38),
+                        blurRadius: 44,
+                        spreadRadius: 14,
+                      ),
+                      BoxShadow(
+                        color: alt.withValues(alpha: night ? 0.34 : 0.26),
+                        blurRadius: 76,
+                        spreadRadius: 30,
+                      ),
+                      BoxShadow(
+                        color: alt.withValues(alpha: night ? 0.20 : 0.16),
+                        blurRadius: 110,
+                        spreadRadius: 52,
+                      ),
+                      BoxShadow(
+                        color: third.withValues(alpha: night ? 0.12 : 0.10),
+                        blurRadius: 150,
+                        spreadRadius: 80,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1691,10 +1695,12 @@ class _BreathingCoverState extends State<_BreathingCover>
           child: IgnorePointer(
             child: FadeTransition(
               opacity: ringOpacity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: main, width: 2),
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: main, width: 2),
+                  ),
                 ),
               ),
             ),
@@ -1708,16 +1714,18 @@ class _BreathingCoverState extends State<_BreathingCover>
           child: IgnorePointer(
             child: FadeTransition(
               opacity: haloOpacity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(32),
-                  boxShadow: [
-                    BoxShadow(
-                      color: alt.withValues(alpha: night ? 0.85 : 0.7),
-                      blurRadius: night ? 34 : 26,
-                      spreadRadius: night ? 9 : 4,
-                    ),
-                  ],
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(32),
+                    boxShadow: [
+                      BoxShadow(
+                        color: alt.withValues(alpha: night ? 0.85 : 0.7),
+                        blurRadius: night ? 34 : 26,
+                        spreadRadius: night ? 9 : 4,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

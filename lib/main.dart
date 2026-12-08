@@ -46,6 +46,15 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('[main] media_kit init failed: $e');
   }
+  try {
+    // 车机内存有限：解码后的封面位图缓存默认无上限（1000 张/100MiB），
+    // 长时间浏览书架会持续堆内存。限到 64MiB/300 张，超限自动淘汰旧图。
+    PaintingBinding.instance.imageCache
+      ..maximumSize = 300
+      ..maximumSizeBytes = 64 << 20;
+  } catch (e) {
+    debugPrint('[main] image cache config failed: $e');
+  }
 
   // 立即渲染启动页（LOGO + 加载动画），初始化在启动页展示期间执行，避免白屏
   runApp(const AbTingShuApp());
