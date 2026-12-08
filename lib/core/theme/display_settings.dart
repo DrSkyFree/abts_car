@@ -320,18 +320,6 @@ class DisplaySettings extends ChangeNotifier {
   /// 清除回写值（测试隔离用：无 DisplayFrame 时回退为 scale）
   void clearEffectiveZoom() => _effectiveZoom = null;
 
-  /// 设置页摘要（LMPlayer m() 风格）：1920×720px · 等效 1440×540dp (133%)
-  String adaptSummary(Size physical) {
-    final w = physical.width.round();
-    final h = physical.height.round();
-    if (!_autoResolution) return '$w×${h}px · 未启用适配';
-    final s = adaptScaleFor(physical);
-    final zoom = effectiveZoomFor(physical);
-    final ew = (physical.width / zoom).round();
-    final eh = (physical.height / zoom).round();
-    return '$w×${h}px · 等效 $ew×${eh}dp (${(s * 100).round()}%)';
-  }
-
   /// 开关分辨率智能适配（即时生效：DisplayFrame 响应 notifyListeners 重算缩放）
   Future<void> setAutoResolution(bool v) => _set(() => _autoResolution = v);
 

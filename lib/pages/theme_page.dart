@@ -128,8 +128,7 @@ class ThemePage extends StatelessWidget {
                 ),
                 subtitle: Text(
                   '自动按屏幕分辨率与 DPI 归一化界面大小，防止 720p 车机遮挡、'
-                  '4K 过小（横屏推荐）。\n'
-                  '当前：${ds.adaptSummary(MediaQuery.sizeOf(context))}',
+                  '4K 过小（横屏推荐）',
                   style: TextStyle(fontSize: 12, color: AppTheme.textSub),
                 ),
                 value: ds.autoResolution,
