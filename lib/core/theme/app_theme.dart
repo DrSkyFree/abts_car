@@ -25,18 +25,25 @@ class AppTheme {
   // ---- LOGO 品牌色（两种模式通用）----
   /// 品牌蓝
   static const Color accent = Color(0xFF1478FC);
+
   /// 深蓝（渐变端点 / 按压态）
   static const Color accentDeep = Color(0xFF1236FC);
+
   /// 天蓝（高光 / 次级强调）
   static const Color accentSoft = Color(0xFF5FC0FC);
+
   /// 紫罗兰（辅助强调 / 渐变端点）
   static const Color accentViolet = Color(0xFF7649FC);
+
   /// 丁紫（柔和辅助色）
   static const Color accentLilac = Color(0xFF8FA7FC);
+
   /// 冰蓝（分隔 / 勾勒）
   static const Color accentIce = Color(0xFFA8D9FC);
+
   /// 月白（亮色面 / 正文）
   static const Color accentMoon = Color(0xFFEDF2FC);
+
   /// 深空蓝（深色面 / 深色文字）
   static const Color accentNavy = Color(0xFF040F30);
 
@@ -54,13 +61,23 @@ class AppTheme {
     colors: [accent, accentViolet],
   );
 
-  static Color get bg => isDark ? const Color(0xFF040F30) : const Color(0xFFEDF2FC);
+  static Color get bg =>
+      isDark ? const Color(0xFF040F30) : const Color(0xFFEDF2FC);
   static Color get surface =>
       isDark ? const Color(0xFF0A1738) : const Color(0xFFFFFFFF);
   static Color get surfaceHigh =>
       isDark ? const Color(0xFF102448) : const Color(0xFFDDE8FA);
   static Color get divider =>
       isDark ? const Color(0xFF1E2E52) : const Color(0xFFC9DBF5);
+
+  /// 导航面（侧栏/底栏/NavigationBar）底色：日间只比内容底亮半档，
+  /// 纯白在中控浅底上过于刺眼、模块割裂感强；夜间维持 surface。
+  static Color get navSurface => isDark ? surface : const Color(0xFFF2F6FC);
+
+  /// 迷你播放器悬浮胶囊底色：夜间提亮两档与页面底拉开对比，
+  /// 日间柔白（非纯白）降低眩光。
+  static Color get floatSurface =>
+      isDark ? const Color(0xFF1C3766) : const Color(0xFFF7FAFE);
 
   /// 进度条/滑块的未活跃轨道（比 divider 高对比度，3px 高度需要清晰可见）
   /// 深色 #4A6599 vs bg(#040F30) ≈ 3.2:1；浅色 #6F8BB8 vs white ≈ 3.4:1
@@ -79,18 +96,22 @@ class AppTheme {
   // ---- 语义化图标的双模式取色（浅色下加深、深色下提亮，保证都可读）----
   /// 品牌蓝：书架等主入口
   static Color get toneBrand => accent;
+
   /// 青蓝：最近收听
-  static Color get toneCyan =>
-      isDark ? accentSoft : accentDeep;
+  static Color get toneCyan => isDark ? accentSoft : accentDeep;
+
   /// 紫罗兰：睡眠定时
   static Color get toneViolet => accentViolet;
+
   /// 丁紫：外观模式（浅色模式压深一档）
-  static Color get toneLilac =>
-      isDark ? accentLilac : accentViolet;
+  static Color get toneLilac => isDark ? accentLilac : accentViolet;
+
   /// 冰蓝：系统设置（浅色模式压深一档）
   static Color get toneIce => isDark ? accentIce : accentDeep;
+
   /// 墨蓝 / 月白：关于我们（深色模式提亮为月白，避免看不见）
   static Color get toneInk => isDark ? accentMoon : accentNavy;
+
   /// 深蓝 / 青蓝：检查更新
   static Color get toneDeep => isDark ? accentSoft : accentDeep;
 
@@ -98,29 +119,43 @@ class AppTheme {
 
   static ThemeData light() => _build(Brightness.light, _light());
 
-  static ({Color bg, Color surface, Color surfaceHigh, Color divider,
-          Color textMain, Color textSub, Color textHint})
-      _dark() => (
-            bg: const Color(0xFF040F30),
-            surface: const Color(0xFF0A1738),
-            surfaceHigh: const Color(0xFF102448),
-            divider: const Color(0xFF1E2E52),
-            textMain: const Color(0xFFEDF2FC),
-            textSub: const Color(0xFFA8D9FC),
-            textHint: const Color(0xFF8FA7FC),
-          );
+  static ({
+    Color bg,
+    Color surface,
+    Color surfaceHigh,
+    Color divider,
+    Color textMain,
+    Color textSub,
+    Color textHint,
+  })
+  _dark() => (
+    bg: const Color(0xFF040F30),
+    surface: const Color(0xFF0A1738),
+    surfaceHigh: const Color(0xFF102448),
+    divider: const Color(0xFF1E2E52),
+    textMain: const Color(0xFFEDF2FC),
+    textSub: const Color(0xFFA8D9FC),
+    textHint: const Color(0xFF8FA7FC),
+  );
 
-  static ({Color bg, Color surface, Color surfaceHigh, Color divider,
-          Color textMain, Color textSub, Color textHint})
-      _light() => (
-            bg: const Color(0xFFEDF2FC),
-            surface: const Color(0xFFFFFFFF),
-            surfaceHigh: const Color(0xFFDDE8FA),
-            divider: const Color(0xFFC9DBF5),
-            textMain: const Color(0xFF040F30),
-            textSub: const Color(0xFF3B4E86),
-            textHint: const Color(0xFF8A97C4),
-          );
+  static ({
+    Color bg,
+    Color surface,
+    Color surfaceHigh,
+    Color divider,
+    Color textMain,
+    Color textSub,
+    Color textHint,
+  })
+  _light() => (
+    bg: const Color(0xFFEDF2FC),
+    surface: const Color(0xFFFFFFFF),
+    surfaceHigh: const Color(0xFFDDE8FA),
+    divider: const Color(0xFFC9DBF5),
+    textMain: const Color(0xFF040F30),
+    textSub: const Color(0xFF3B4E86),
+    textHint: const Color(0xFF8A97C4),
+  );
 
   static ThemeData _build(
     Brightness b,
@@ -131,29 +166,28 @@ class AppTheme {
       Color divider,
       Color textMain,
       Color textSub,
-      Color textHint
-    }) c,
+      Color textHint,
+    })
+    c,
   ) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: accent,
-      brightness: b,
-    ).copyWith(
-      primary: accent,
-      onPrimary: Colors.white,
-      primaryContainer: surfaceHigh,
-      onPrimaryContainer: c.textMain,
-      secondary: accentSoft,
-      onSecondary: c.textMain,
-      tertiary: accentViolet,
-      onTertiary: Colors.white,
-      surface: c.surface,
-      onSurface: c.textMain,
-      surfaceContainerHighest: c.surfaceHigh,
-      onSurfaceVariant: c.textSub,
-      outline: c.divider,
-      outlineVariant: c.divider,
-      error: const Color(0xFFE5484D),
-    );
+    final scheme = ColorScheme.fromSeed(seedColor: accent, brightness: b)
+        .copyWith(
+          primary: accent,
+          onPrimary: Colors.white,
+          primaryContainer: surfaceHigh,
+          onPrimaryContainer: c.textMain,
+          secondary: accentSoft,
+          onSecondary: c.textMain,
+          tertiary: accentViolet,
+          onTertiary: Colors.white,
+          surface: c.surface,
+          onSurface: c.textMain,
+          surfaceContainerHighest: c.surfaceHigh,
+          onSurfaceVariant: c.textSub,
+          outline: c.divider,
+          outlineVariant: c.divider,
+          error: const Color(0xFFE5484D),
+        );
 
     final base = ThemeData(
       useMaterial3: true,
@@ -187,7 +221,7 @@ class AppTheme {
         unselectedLabelStyle: const TextStyle(fontSize: 16),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: c.surface,
+        backgroundColor: navSurface,
         indicatorColor: accent.withValues(alpha: 0.16),
         height: 64,
         overlayColor: WidgetStateProperty.resolveWith(
@@ -225,20 +259,21 @@ class AppTheme {
       ),
       dividerTheme: DividerThemeData(color: c.divider, thickness: 0.6),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: accent,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ).copyWith(
-          // 旋钮/方向键导航聚焦时按钮明显提亮，车机上能看清当前按钮
-          overlayColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.focused)
-                ? Colors.white.withValues(alpha: 0.34)
-                : null,
-          ),
-        ),
+        style:
+            FilledButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ).copyWith(
+              // 旋钮/方向键导航聚焦时按钮明显提亮，车机上能看清当前按钮
+              overlayColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.focused)
+                    ? Colors.white.withValues(alpha: 0.34)
+                    : null,
+              ),
+            ),
       ),
       // 图标按钮（播放器控制、刷新等）聚焦时给一圈可见的主题色
       iconButtonTheme: IconButtonThemeData(
@@ -258,8 +293,10 @@ class AppTheme {
         filled: true,
         fillColor: c.surfaceHigh,
         hintStyle: TextStyle(color: c.textHint, fontSize: 14),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 12,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,

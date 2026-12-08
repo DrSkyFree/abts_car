@@ -47,25 +47,62 @@ class MiniPlayer extends StatelessWidget {
         child: Container(
           height: capsuleH,
           decoration: BoxDecoration(
-            color: AppTheme.surface,
+            color: AppTheme.floatSurface,
             borderRadius: BorderRadius.circular(capsuleH / 2),
-            border: Border.all(color: AppTheme.divider, width: 0.6),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: AppTheme.isDark ? 0.45 : 0.14,
-                ),
-                blurRadius: 22,
-                offset: const Offset(0, 6),
-              ),
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: AppTheme.isDark ? 0.25 : 0.06,
-                ),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
+            // 日间：淡描边保证强阳光下轮廓清晰；夜间去掉硬线，
+            // 改用贴边软光圈与外层光晕自然衔接，看不出描边分界
+            border: AppTheme.isDark
+                ? null
+                : Border.all(color: AppTheme.divider, width: 0.6),
+            boxShadow: AppTheme.isDark
+                ? [
+                    // 贴边软光圈：blur 逐层增大、alpha 逐层衰减，边缘平滑溶出
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.32),
+                      blurRadius: 6,
+                    ),
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.24),
+                      blurRadius: 16,
+                    ),
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.16),
+                      blurRadius: 34,
+                    ),
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.09),
+                      blurRadius: 64,
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
+                    ),
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.09),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.16),
+                      blurRadius: 12,
+                    ),
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.11),
+                      blurRadius: 26,
+                    ),
+                    BoxShadow(
+                      color: AppTheme.accent.withValues(alpha: 0.07),
+                      blurRadius: 48,
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 36,
+                      offset: const Offset(0, 16),
+                    ),
+                  ],
           ),
           padding: const EdgeInsets.fromLTRB(16, 15, 18, 15),
           child: Row(

@@ -76,11 +76,11 @@ class _HomeShellState extends State<HomeShell> {
           bottom: false,
           child: Row(
             children: [
-              // 侧栏用 surface 底色（与竖屏底导航一致），内容区保持 bg 底，
+              // 侧栏用 navSurface 底色（与竖屏底导航一致），内容区保持 bg 底，
               // 两种底色差 + 投影渐变让侧栏作为独立模块浮起来
               Container(
                 width: 118,
-                color: AppTheme.surface,
+                color: AppTheme.navSurface,
                 child: Column(
                   children: [
                     const SizedBox(height: 10),
