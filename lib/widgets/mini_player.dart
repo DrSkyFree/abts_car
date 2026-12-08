@@ -58,25 +58,31 @@ class MiniPlayer extends StatelessWidget {
                 ? [
                     // 贴边软光圈：blur 逐层增大、alpha 逐层衰减，边缘平滑溶出
                     BoxShadow(
-                      color: AppTheme.accent.withValues(alpha: 0.32),
-                      blurRadius: 6,
+                      color: AppTheme.accent.withValues(alpha: 0.36),
+                      blurRadius: 8,
                     ),
                     BoxShadow(
-                      color: AppTheme.accent.withValues(alpha: 0.24),
-                      blurRadius: 16,
+                      color: AppTheme.accent.withValues(alpha: 0.28),
+                      blurRadius: 20,
                     ),
                     BoxShadow(
-                      color: AppTheme.accent.withValues(alpha: 0.16),
-                      blurRadius: 34,
+                      color: AppTheme.accent.withValues(alpha: 0.20),
+                      blurRadius: 42,
                     ),
                     BoxShadow(
-                      color: AppTheme.accent.withValues(alpha: 0.09),
-                      blurRadius: 64,
+                      color: AppTheme.accent.withValues(alpha: 0.12),
+                      blurRadius: 80,
+                    ),
+                    // 底部双层下坠影：离地悬浮感
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      blurRadius: 36,
+                      offset: const Offset(0, 14),
                     ),
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      blurRadius: 24,
-                      offset: const Offset(0, 8),
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
                     ),
                   ]
                 : [

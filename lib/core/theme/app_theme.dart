@@ -74,10 +74,10 @@ class AppTheme {
   /// 纯白在中控浅底上过于刺眼、模块割裂感强；夜间维持 surface。
   static Color get navSurface => isDark ? surface : const Color(0xFFF2F6FC);
 
-  /// 迷你播放器悬浮胶囊底色：夜间提亮两档与页面底拉开对比，
+  /// 迷你播放器悬浮胶囊底色：夜间提亮三档与页面底拉开对比，
   /// 日间柔白（非纯白）降低眩光。
   static Color get floatSurface =>
-      isDark ? const Color(0xFF1C3766) : const Color(0xFFF7FAFE);
+      isDark ? const Color(0xFF234278) : const Color(0xFFF7FAFE);
 
   /// 进度条/滑块的未活跃轨道（比 divider 高对比度，3px 高度需要清晰可见）
   /// 深色 #4A6599 vs bg(#040F30) ≈ 3.2:1；浅色 #6F8BB8 vs white ≈ 3.4:1
