@@ -76,8 +76,11 @@ class _HomeShellState extends State<HomeShell> {
           bottom: false,
           child: Row(
             children: [
-              SizedBox(
+              // 侧栏用 surface 底色（与竖屏底导航一致），内容区保持 bg 底，
+              // 两种底色差 + 投影渐变让侧栏作为独立模块浮起来
+              Container(
                 width: 118,
+                color: AppTheme.surface,
                 child: Column(
                   children: [
                     const SizedBox(height: 10),
@@ -129,6 +132,22 @@ class _HomeShellState extends State<HomeShell> {
                 thickness: 0.6,
                 color: AppTheme.divider,
               ),
+              // 侧栏投影：8px 向右渐隐的柔和阴影，模块边界自然过渡且依然可辨
+              Container(
+                width: 8,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      Colors.black.withValues(
+                        alpha: AppTheme.isDark ? 0.30 : 0.08,
+                      ),
+                      Colors.black.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
               Expanded(child: content),
             ],
           ),
@@ -138,27 +157,34 @@ class _HomeShellState extends State<HomeShell> {
 
     return Scaffold(
       body: content,
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: AppTheme.surface,
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => HomeTabs.switchTo(i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.collections_bookmark_outlined),
-            selectedIcon: Icon(Icons.collections_bookmark_rounded),
-            label: '书架',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore_rounded),
-            label: '发现',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: '我的',
-          ),
-        ],
+      // 顶部分隔细线：MiniPlayer 隐藏/显示时与内容区、迷你播放条之间
+      // 都有一条可辨识的模块边界（0.6px，与全局分隔线一致）
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: AppTheme.divider, width: 0.6)),
+        ),
+        child: NavigationBar(
+          backgroundColor: AppTheme.surface,
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => HomeTabs.switchTo(i),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.collections_bookmark_outlined),
+              selectedIcon: Icon(Icons.collections_bookmark_rounded),
+              label: '书架',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.explore_outlined),
+              selectedIcon: Icon(Icons.explore_rounded),
+              label: '发现',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: '我的',
+            ),
+          ],
+        ),
       ),
     );
   }
