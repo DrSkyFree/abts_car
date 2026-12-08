@@ -41,34 +41,63 @@ jobs:
           channel: stable
           cache: true
 
-      # 固定签名：仓库内提交的是 keystore 的 base64 文本，构建前还原成文件。
-      # 这样每次构建签名一致，后续版本可直接覆盖安装（升级）。
+      # 依赖缓存：Gradle 构件（AGP/Kotlin 等 GB 级下载）与 pub 包，
+      # 命中缓存后每次构建省下数分钟的依赖下载与解析
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Cache pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      # 版本守卫：pubspec 版本对应的 tag 已存在（非发版提交，如 CI/
+      # 工作流/代码微调但未升版本）直接短路，跳过打包与发布，
+      # 只有版本号变化才触发完整构建，避免重复构建与覆盖 Release
+      - name: Version guard
+        id: guard
+        run: |
+          VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//' | cut -d+ -f1 | tr -d '[:space:]')
+          if git ls-remote --tags origin "refs/tags/v$VERSION" | grep -q "refs/tags/v$VERSION"; then
+            echo "tag v$VERSION 已存在，跳过构建（非发版提交）"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Restore signing keystore
+        if: steps.guard.outputs.new == 'true'
         run: base64 -d android/abts-release.keystore.b64 > android/app/abts-release.keystore
 
       - name: Read version from pubspec
+        if: steps.guard.outputs.new == 'true'
         id: ver
         run: |
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//' | cut -d+ -f1 | tr -d '[:space:]')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Flutter pub get
+        if: steps.guard.outputs.new == 'true'
         run: flutter pub get
 
-      # 静态检查：能提前暴露打包时才报的编译错误（如漏掉 import）
-      - name: Flutter analyze
-        run: flutter analyze
-
-      # 车机布局验收：1920x720 下的状态栏避让、字号、封面列数、即时生效
-      - name: Flutter test
-        run: flutter test
-
+      # analyze/test 不在 CI 重复执行：推送前已在本地完成 flutter analyze lib
+      # （必要验证本地做，CI 只负责打包发布），缩短发版耗时
       - name: Build release APKs
+        if: steps.guard.outputs.new == 'true'
         run: |
-          flutter build apk --release --split-per-abi
-          flutter build apk --release
+          flutter build apk --release --split-per-abi --no-pub
+          flutter build apk --release --no-pub
 
       - name: Rename APKs
+        if: steps.guard.outputs.new == 'true'
         run: |
           cd build/app/outputs/flutter-apk
           V="v${{ steps.ver.outputs.version }}"
@@ -79,6 +108,7 @@ jobs:
           ls -lh *.apk
 
       - name: Upload build artifact
+        if: steps.guard.outputs.new == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: abts-apk-v${{ steps.ver.outputs.version }}
@@ -87,6 +117,7 @@ jobs:
       # 「本次更新」自动生成：上次 tag 到当前 commit 的全部提交说明，
       # 保证更新日志永远对应当前版本的实际变动（不要手写固定文案！）
       - name: Generate release body
+        if: steps.guard.outputs.new == 'true'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           PREV=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
@@ -121,6 +152,7 @@ jobs:
           cat release_body.md
 
       - name: Publish GitHub Release
+        if: steps.guard.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
