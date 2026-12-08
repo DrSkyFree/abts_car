@@ -12,6 +12,8 @@ import android.app.NotificationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
@@ -51,6 +53,17 @@ class MainActivity : AudioServiceActivity() {
     /// abts/device 通道：既接收 Dart 调用，也向 Dart 推送亮/熄屏事件
     private var deviceChannel: MethodChannel? = null
 
+    /// 音乐流活跃轮询（isMusicActive watch）：
+    /// 长安车机语音助手唤醒完全不走 Android 音频焦点通知第三方 App，
+    /// 只能在路由层直接切换音频流。播放期间每秒探测 isMusicActive，
+    /// true→false 连续 2 次确认即向 Dart 推 musicInactive（听书模式暂停），
+    /// false→true 推 musicActive（配合 5s 延迟续播）。
+    private val watchHandler = Handler(Looper.getMainLooper())
+    private var watchRunning = false
+    private var watchLastStable = false
+    private var watchPending: Boolean? = null
+    private var watchStreak = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         disableSystemFocusHighlight(window.decorView)
@@ -67,6 +80,25 @@ class MainActivity : AudioServiceActivity() {
             }
         } catch (_: Exception) {
             // 个别 ROM 限制注册时忽略，不影响正常播放
+        }
+        // 语音/媒体取证广播：车机语音助手不经过音频焦点，这里拦截系统可能
+        // 广播的语音指令与媒体状态变化，第一时间写原生日志（下一轮语音测试
+        // 双保险取证），并转发 Dart 侧 LogCollector
+        try {
+            val probeFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_VOICE_COMMAND)
+                addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                addAction("com.android.music.playstatechanged")
+                addAction("com.android.music.metachanged")
+                addAction("com.android.music.playbackcomplete")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(probeReceiver, probeFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(probeReceiver, probeFilter)
+            }
+        } catch (_: Exception) {
+            // 注册失败不影响播放
         }
     }
 
@@ -184,6 +216,68 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /// 语音/媒体广播取证：每个到达的广播立刻落原生日志并转发 Dart
+    private val probeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            NativeLog.append(this@MainActivity, "Probe", action)
+            try {
+                focusCallback?.success("broadcast:$action")
+            } catch (_: Exception) {
+                // Dart 未监听时忽略
+            }
+        }
+    }
+
+    private fun currentMusicActive(): Boolean {
+        return try {
+            audioManager?.isMusicActive == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /// 每秒探测：连续 2 次相同读数才确认迁移，过滤单次抖动
+    private val musicWatch = object : Runnable {
+        override fun run() {
+            if (!watchRunning) return
+            val active = currentMusicActive()
+            if (watchPending == null || watchPending != active) {
+                watchPending = active
+                watchStreak = 1
+            } else {
+                watchStreak++
+            }
+            if (watchStreak >= 2 && watchPending != watchLastStable) {
+                watchLastStable = active
+                val event = if (active) "musicActive" else "musicInactive"
+                NativeLog.append(this@MainActivity, "MusicWatch", event)
+                try {
+                    focusCallback?.success(event)
+                } catch (_: Exception) {
+                    // Dart 未监听时忽略
+                }
+            }
+            watchHandler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun setMusicWatch(on: Boolean) {
+        if (on == watchRunning) return
+        watchRunning = on
+        watchHandler.removeCallbacks(musicWatch)
+        if (on) {
+            // 起始基准取当前真实读数，避免启动瞬间误报迁移
+            watchLastStable = currentMusicActive()
+            watchPending = null
+            watchStreak = 0
+            NativeLog.append(this, "MusicWatch", "watch on, start=$watchLastStable")
+            watchHandler.post(musicWatch)
+        } else {
+            NativeLog.append(this, "MusicWatch", "watch off")
+        }
+    }
+
     private fun notifyDart(method: String) {
         runOnUiThread {
             try {
@@ -239,6 +333,11 @@ class MainActivity : AudioServiceActivity() {
                     registerPhoneListener()
                     result.success(true)
                 }
+                "setMusicWatch" -> {
+                    setMusicWatch(call.argument<Boolean>("on") ?: false)
+                    result.success(true)
+                }
+                "isMusicActive" -> result.success(currentMusicActive())
                 else -> result.notImplemented()
             }
         }

@@ -1390,22 +1390,43 @@ class _BreathingCoverState extends State<_BreathingCover>
     value: 0.4,
   );
 
-  List<Color> _palette = CoverPalette.fallback;
+  /// 该封面的全部候选配色组：每次开始播放随机抽一组，点击封面手动换组
+  List<List<Color>> _variants = const [CoverPalette.fallback];
+  int _variantIndex = 0;
+  final math.Random _rnd = math.Random();
+
+  void _loadVariants(String url) {
+    CoverPalette.variantsOf(url).then((v) {
+      if (!mounted) return;
+      setState(() {
+        _variants = v;
+        _variantIndex = _rnd.nextInt(v.length);
+      });
+    });
+  }
+
+  /// 点击封面：随机换一组配色（排除当前组）
+  void _shufflePalette() {
+    if (_variants.length < 2) return;
+    setState(() {
+      _variantIndex =
+          (_variantIndex + 1 + _rnd.nextInt(_variants.length - 1)) %
+              _variants.length;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     if (widget.playing) _start();
-    CoverPalette.of(widget.coverUrl)
-        .then((c) { if (mounted) setState(() => _palette = c); });
+    _loadVariants(widget.coverUrl);
   }
 
   @override
   void didUpdateWidget(_BreathingCover oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.coverUrl != oldWidget.coverUrl) {
-      CoverPalette.of(widget.coverUrl)
-          .then((c) { if (mounted) setState(() => _palette = c); });
+      _loadVariants(widget.coverUrl);
     }
     if (widget.playing == oldWidget.playing) return;
     if (widget.playing) {
@@ -1444,7 +1465,10 @@ class _BreathingCoverState extends State<_BreathingCover>
   Widget build(BuildContext context) {
     final night = widget.isDark;
     // 取色对比度校正：浅色封面在白底、深色封面在深底上也能保证流光可见
-    final palette = CoverPalette.adjustFor(_palette, night: night);
+    final palette = CoverPalette.adjustFor(
+      _variants[_variantIndex.clamp(0, _variants.length - 1)],
+      night: night,
+    );
     final main = palette[0];
     final alt = palette[1];
     final third = palette[2];
@@ -1654,8 +1678,13 @@ class _BreathingCoverState extends State<_BreathingCover>
         ),
       ],
       // 封面本体置顶：弥散/光晕/玻璃环/光弧全部画在封面之下，
-      // 封面像素不被任何半透明层覆盖，保证真实清晰
-      widget.child,
+      // 封面像素不被任何半透明层覆盖，保证真实清晰。
+      // 点击封面区域：手动随机切换动态取色（排除当前组）
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _shufflePalette,
+        child: widget.child,
+      ),
       if (!widget.circle) ...[
         // 竖屏方形封面：保留描边光环 + 光晕呼吸
         Positioned.fill(

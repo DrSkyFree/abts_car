@@ -11,8 +11,8 @@ import '../widgets/book_cover.dart';
 class CoverPalette {
   CoverPalette._();
 
-  static final Map<String, List<Color>> _cache = {};
-  static final Map<String, Future<List<Color>>> _inflight = {};
+  static final Map<String, List<List<Color>>> _cache = {};
+  static final Map<String, Future<List<List<Color>>>> _inflight = {};
 
   /// 取色失败/无封面时的兜底配色（应用主题绿系）
   static const List<Color> fallback = [
@@ -21,25 +21,33 @@ class CoverPalette {
     Color(0xFF065F46),
   ];
 
-  /// 返回 [主色, 辅色, 第三色]；顺序对应流光层 [光环, 光晕, 弥散]
-  static Future<List<Color>> of(String url) {
+  /// 返回该封面的全部候选配色组；每组 [主色, 辅色, 第三色]，
+  /// 顺序对应流光层 [光环, 光晕, 弥散]。
+  /// 同一封面会从多组候选里随机抽取，播放页每次开始播放随机换一组，
+  /// 点击封面也可手动换组（排除当前组）。
+  static Future<List<List<Color>>> variantsOf(String url) {
     final key = BookCover.normalize(url);
-    if (key.isEmpty) return Future.value(fallback);
+    if (key.isEmpty) return Future.value([fallback]);
     final hit = _cache[key];
     if (hit != null) return Future.value(hit);
     final pending = _inflight[key];
     if (pending != null) return pending;
     final task = _extract(key)
-        .then((c) {
-          _cache[key] = c;
-          return c;
+        .then((v) {
+          final variants = v.isEmpty ? [fallback] : v;
+          _cache[key] = variants;
+          return variants;
         })
-        .catchError((Object _) => fallback);
+        .catchError((Object _) => [fallback]);
     _inflight[key] = task;
     return task.whenComplete(() => _inflight.remove(key));
   }
 
-  static Future<List<Color>> _extract(String url) async {
+  /// 兼容旧接口：默认返回第一组配色
+  static Future<List<Color>> of(String url) =>
+      variantsOf(url).then((v) => v.first);
+
+  static Future<List<List<Color>>> _extract(String url) async {
     final palette = await PaletteGenerator.fromImageProvider(
       CachedNetworkImageProvider(
         url,
@@ -50,16 +58,46 @@ class CoverPalette {
       ),
       size: const Size(64, 64),
     );
-    final main =
-        palette.vibrantColor?.color ?? palette.dominantColor?.color;
-    if (main == null) return fallback;
-    final alt = palette.lightVibrantColor?.color ??
-        palette.lightMutedColor?.color ??
-        main;
-    final third = palette.mutedColor?.color ??
-        palette.darkVibrantColor?.color ??
-        main;
-    return [main, alt, third];
+    // 收集全部色板色（排除近灰白的文字色系），色距 <40 视为同色合并
+    final swatches = <Color>[];
+    for (final s in palette.colors) {
+      final hsl = HSLColor.fromColor(s);
+      if (hsl.saturation < 0.04) continue;
+      var dup = false;
+      for (final c in swatches) {
+        if (_colorDistance(c, s) < 40) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) swatches.add(s);
+    }
+    if (swatches.isEmpty) return const [];
+    // 每个候选主色配一组：辅色取最亮的其余色，第三色取最中性（低饱和）的其余色
+    final variants = <List<Color>>[];
+    for (final main in swatches) {
+      final others = swatches.where((c) => c != main).toList();
+      Color alt = main;
+      Color third = main;
+      if (others.isNotEmpty) {
+        alt = others.reduce((a, b) =>
+            HSLColor.fromColor(a).lightness >= HSLColor.fromColor(b).lightness
+                ? a
+                : b);
+        third = others.reduce((a, b) =>
+            HSLColor.fromColor(a).saturation <=
+                HSLColor.fromColor(b).saturation
+                ? a
+                : b);
+      }
+      variants.add([main, alt, third]);
+    }
+    return variants;
+  }
+
+  /// 简易色距：RGB 三通道绝对差之和（0~765）
+  static double _colorDistance(Color a, Color b) {
+    return ((a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()) * 255.0;
   }
 
   /// 取色对比度校正：封面取到接近页面背景色的颜色（日间白底上的

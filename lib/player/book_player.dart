@@ -408,6 +408,13 @@ class BookPlayer extends ChangeNotifier {
         .i('Gate', '音频焦点模式切换 → $mode${changed ? "" : "（无变化）"}');
     if (mode == 'listen') {
       unawaited(AudioFocus.instance.registerPhoneListener());
+      // 切到听书且正在播放：立即开启音乐流轮询
+      if (_player.state.playing) {
+        unawaited(AudioFocus.instance.setMusicWatch(true));
+      }
+    } else {
+      // 切回音乐模式：关闭轮询
+      unawaited(AudioFocus.instance.setMusicWatch(false));
     }
   }
 
@@ -544,6 +551,15 @@ class BookPlayer extends ChangeNotifier {
       _lastPosAt = DateTime.now();
       _pushState(force: true);
       notifyListeners();
+      // 听书模式：开启原生 isMusicActive 轮询（长安车机语音助手
+      // 不走音频焦点，只能在路由层探测音乐流是否被切断）。
+      // 被打断挂起期间（_pausedByInterruption）保持轮询，否则收不到
+      // 「助手释放 → 音乐流恢复」的信号；用户手动暂停/熄火才关闭
+      if (_focusMode == 'listen') {
+        unawaited(AudioFocus.instance.setMusicWatch(
+          playing || _pausedByInterruption,
+        ));
+      }
     });
     _player.stream.buffering.listen((final buffering) {
       debugPrint('[BookPlayer] buffering=$buffering playing=${_player.state.playing}');
@@ -636,6 +652,8 @@ class BookPlayer extends ChangeNotifier {
         LogCollector.instance.i('Player', '听书模式：来电结束 → 恢复播放');
         unawaited(_resumeFromInterruption());
       }
+      ..onMusicInactive = _onMusicStreamLost
+      ..onMusicActive = _onMusicStreamBack
       ..start();
 
     // 熄屏（车机熄火休眠）：暂停并禁止后台自动续播，等用户重新打开应用
@@ -909,6 +927,49 @@ class BookPlayer extends ChangeNotifier {
     _pausedByAssistant = true;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
+  }
+
+  /// 轮询探测：音乐流中断（true→false 连续 2 次）。
+  /// 长安车机语音助手唤醒不走音频焦点（日志实锤），这是唯一可靠信号。
+  /// 缓冲瞬断防误判：3s 后复查仍无音乐流、且确在播放中，才按助手唤醒暂停。
+  Future<void> _onMusicStreamLost() async {
+    if (_focusMode != 'listen') return;
+    if (!_player.state.playing) {
+      LogCollector.instance.i('MusicWatch', 'musicInactive 但未在播放（用户暂停/系统暂停）→ 忽略');
+      return;
+    }
+    LogCollector.instance.w('MusicWatch', '音乐流中断，3s 后复查…');
+    await Future.delayed(const Duration(seconds: 3));
+    if (!_player.state.playing) return;
+    if (await AudioFocus.instance.isMusicActive()) {
+      LogCollector.instance.i('MusicWatch', '复查音乐流已恢复（瞬断/缓冲）→ 不暂停');
+      return;
+    }
+    LogCollector.instance.w('Player', '听书模式：音乐流中断复查确认（语音助手/导航抢占）→ 暂停');
+    debugPrint('[BookPlayer] 轮询探测到打断（焦点未通知），暂停');
+    _assistantResumeTimer?.cancel();
+    _pausedByAssistant = true;
+    await _restoreVolumeIfDucked();
+    await _pauseForInterruption();
+  }
+
+  /// 轮询探测：音乐流恢复活跃（false→true）。
+  /// 暂停状态下流不会活跃，此事件仅在助手/导航释放后或我们恢复播放时出现；
+  /// 若此前是助手打断（来电除外），延迟 5s 续播（等助手彻底退出唤醒）。
+  Future<void> _onMusicStreamBack() async {
+    if (_focusMode != 'listen') return;
+    if (!_pausedByInterruption) return;
+    if (_pausedByCall) {
+      LogCollector.instance.i('MusicWatch', '音乐流恢复但来电中 → 等 callEnded');
+      return;
+    }
+    if (!_playAllowed) return;
+    LogCollector.instance.i('Player', '听书模式：音乐流恢复（打断结束），${_assistantExitDelay.inSeconds}s 后续播');
+    debugPrint('[BookPlayer] 轮询探测到打断结束，${_assistantExitDelay.inSeconds}s 后恢复');
+    _assistantResumeTimer?.cancel();
+    _assistantResumeTimer = Timer(_assistantExitDelay, () {
+      unawaited(_resumeFromInterruption());
+    });
   }
 
   /// 还原被闪避的音量（幂等）

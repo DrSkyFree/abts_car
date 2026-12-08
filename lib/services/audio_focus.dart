@@ -35,6 +35,12 @@ class AudioFocus {
   /// 来电结束（挂断/未接）：听书模式恢复播放
   void Function()? onCallEnded;
 
+  /// 轮询探测：音乐流由活跃变中断（车机语音助手不走音频焦点的兜底）
+  void Function()? onMusicInactive;
+
+  /// 轮询探测：音乐流恢复活跃
+  void Function()? onMusicActive;
+
   bool get _isAndroid => Platform.isAndroid;
 
   /// 订阅焦点事件（与来电事件共用同一通道）
@@ -60,6 +66,15 @@ class AudioFocus {
         case 'callEnded':
           LogCollector.instance.i('AudioFocus', 'callEnded（来电结束）');
           onCallEnded?.call();
+        case 'musicInactive':
+          LogCollector.instance.i('AudioFocus', 'musicInactive（轮询：音乐流中断）');
+          onMusicInactive?.call();
+        case 'musicActive':
+          LogCollector.instance.i('AudioFocus', 'musicActive（轮询：音乐流恢复）');
+          onMusicActive?.call();
+        default:
+          // 语音/媒体广播取证事件（broadcast:xxx）与其余未知事件
+          LogCollector.instance.i('AudioFocus', '原生事件 $e');
       }
     });
   }
@@ -91,6 +106,25 @@ class AudioFocus {
     try {
       await _method.invokeMethod<void>('registerPhoneListener');
     } catch (_) {}
+  }
+
+  /// 开关音乐流活跃轮询（isMusicActive watch，原生每秒探测、
+  /// 连续 2 次确认迁移后推 musicActive/musicInactive 事件）
+  Future<void> setMusicWatch(bool on) async {
+    if (!_isAndroid) return;
+    try {
+      await _method.invokeMethod<void>('setMusicWatch', {'on': on});
+    } catch (_) {}
+  }
+
+  /// 当前音乐流是否活跃（缓冲瞬断复查用）
+  Future<bool> isMusicActive() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _method.invokeMethod<bool>('isMusicActive') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> abandon() async {
