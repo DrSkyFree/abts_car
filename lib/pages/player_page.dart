@@ -40,7 +40,8 @@ class _PlayerPageState extends State<PlayerPage> {
   void _measureLeftBlock() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final box = _leftBlockKey.currentContext?.findRenderObject() as RenderBox?;
+      final box =
+          _leftBlockKey.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize) return;
       final h = box.size.height;
       if (h <= 0) return;
@@ -384,8 +385,9 @@ class _PlayerPageState extends State<PlayerPage> {
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.4),
                           shape: circle ? BoxShape.circle : BoxShape.rectangle,
-                          borderRadius:
-                              circle ? null : BorderRadius.circular(24),
+                          borderRadius: circle
+                              ? null
+                              : BorderRadius.circular(24),
                         ),
                         child: Center(
                           child: CircularProgressIndicator(
@@ -808,9 +810,34 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     ),
                     Text(
-                      pct > 100
-                          ? '超过 100% 为增益模式：适合音量偏小的音源，过大会破音'
-                          : '拖动调节音量，最高可放大到 200%',
+                      pct > 100 ? '增益模式：限幅器平滑压住峰值，不再破音' : '拖动调节音量，最高可放大到 200%',
+                      style: TextStyle(fontSize: 11, color: AppTheme.textHint),
+                    ),
+                    const SizedBox(height: 4),
+                    // 响度补偿：+3dB 对齐 B 站默认响度；限幅器常驻防破音
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '响度补偿（对齐 B 站音量）',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textMain,
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: player.loudnessComp,
+                          activeThumbColor: AppTheme.accent,
+                          onChanged: (v) {
+                            player.setLoudnessComp(v);
+                            setSheet(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '关闭后回到原始音量；开启时约提升 70% 响度，最大音量不变',
                       style: TextStyle(fontSize: 11, color: AppTheme.textHint),
                     ),
                     const SizedBox(height: 10),
@@ -1411,7 +1438,7 @@ class _BreathingCoverState extends State<_BreathingCover>
     setState(() {
       _variantIndex =
           (_variantIndex + 1 + _rnd.nextInt(_variants.length - 1)) %
-              _variants.length;
+          _variants.length;
     });
   }
 
@@ -1474,14 +1501,22 @@ class _BreathingCoverState extends State<_BreathingCover>
     final third = palette[2];
 
     final curve = Curves.easeInOut;
-    final ambOpacity = Tween<double>(begin: night ? 0.5 : 0.35, end: night ? 1.0 : 0.7)
-        .animate(CurvedAnimation(parent: _breath, curve: curve));
-    final ambFarOpacity = Tween<double>(begin: night ? 0.4 : 0.3, end: night ? 0.85 : 0.6)
-        .animate(CurvedAnimation(parent: _breathFar, curve: curve));
-    final haloOpacity = Tween<double>(begin: night ? 0.35 : 0.2, end: night ? 1.0 : 0.75)
-        .animate(CurvedAnimation(parent: _breath, curve: curve));
-    final ringOpacity = Tween<double>(begin: 0.12, end: 1.0)
-        .animate(CurvedAnimation(parent: _breath, curve: curve));
+    final ambOpacity = Tween<double>(
+      begin: night ? 0.5 : 0.35,
+      end: night ? 1.0 : 0.7,
+    ).animate(CurvedAnimation(parent: _breath, curve: curve));
+    final ambFarOpacity = Tween<double>(
+      begin: night ? 0.4 : 0.3,
+      end: night ? 0.85 : 0.6,
+    ).animate(CurvedAnimation(parent: _breathFar, curve: curve));
+    final haloOpacity = Tween<double>(
+      begin: night ? 0.35 : 0.2,
+      end: night ? 1.0 : 0.75,
+    ).animate(CurvedAnimation(parent: _breath, curve: curve));
+    final ringOpacity = Tween<double>(
+      begin: 0.12,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _breath, curve: curve));
 
     final layers = <Widget>[
       if (widget.circle) ...[
@@ -1638,9 +1673,7 @@ class _BreathingCoverState extends State<_BreathingCover>
                     main.withValues(alpha: 0),
                     main.withValues(alpha: 0),
                     main.withValues(alpha: 0.55),
-                    night
-                        ? Colors.white
-                        : third.withValues(alpha: 0.90),
+                    night ? Colors.white : third.withValues(alpha: 0.90),
                     alt.withValues(alpha: 0.85),
                     third.withValues(alpha: 0.55),
                     main.withValues(alpha: 0),

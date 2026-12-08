@@ -69,7 +69,17 @@ class BookPlayer extends ChangeNotifier {
   // ---------- 倍速播放 ----------
   /// 倍速档位：0.5x ~ 3.0x；另外支持自定义任意值（0.5~3.0，步进 0.05）
   static const speedSteps = <double>[
-    0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0,
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+    2.25,
+    2.5,
+    2.75,
+    3.0,
   ];
   static const double minRate = 0.5;
   static const double maxRate = 3.0;
@@ -82,11 +92,13 @@ class BookPlayer extends ChangeNotifier {
   /// 当前是否已成功打开音源（在线 URL 或本地文件都算）。
   /// 用它判断「音源是否还活着」，不能用 _playbackUrl：离线播放时 URL 本来就是 null。
   bool _mediaReady = false;
+
   /// 会话代号：stop() 会自增，进行中的重连发现代号变了就放弃，避免停止后又被唤醒播放
   int _session = 0;
   Duration _lastPos = Duration.zero;
   DateTime _lastPosAt = DateTime.now();
   bool _reconnecting = false;
+
   /// 正在执行 stop()：语音/通知栏可能重复下发停止指令
   bool _stopping = false;
 
@@ -135,6 +147,7 @@ class BookPlayer extends ChangeNotifier {
 
   /// 闪避音量下限（已接近静音就不再压低）
   static const double _duckedVolume = 0.05;
+
   /// 是否正在闪避（提示音期间压低音量）
   bool _ducking = false;
   double _volumeBeforeDuck = 1.0;
@@ -247,6 +260,51 @@ class BookPlayer extends ChangeNotifier {
 
   double get volumePct => _volumePct;
 
+  // ---------- 响度补偿与限幅（音频滤镜链） ----------
+  /// 响度补偿开关：默认开，前置 +3dB 增益对齐 B 站客户端默认响度
+  /// （本 App 原始直出比 B 站小声，因为 B 站默认做了响度均衡）。
+  /// 限幅器常驻与开关无关——它负责让 >100% 增益平滑压顶不破音。
+  static const _prefLoudnessComp = 'abts_loudness_comp';
+  bool _loudnessComp = true;
+  bool get loudnessComp => _loudnessComp;
+
+  Future<void> loadLoudnessComp() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final v = prefs.getBool(_prefLoudnessComp);
+      if (v != null) _loudnessComp = v;
+    } catch (e) {
+      debugPrint('[BookPlayer] load loudness comp failed: $e');
+    }
+    await _applyAudioFilters();
+  }
+
+  Future<void> setLoudnessComp(bool v) async {
+    _loudnessComp = v;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefLoudnessComp, v);
+    } catch (_) {}
+    await _applyAudioFilters();
+    notifyListeners();
+  }
+
+  /// 音频滤镜链：响度补偿(+3dB) → 限幅器。
+  /// alimiter 逐样本限幅 + 5ms 前视缓冲：信号低于阈值时纯直通零影响，
+  /// >100% 增益时峰值被平滑压住而不是削平，杜绝破音。CPU 开销可忽略。
+  /// mpv 的 af 属性是整体替换语义，重设无残留。
+  Future<void> _applyAudioFilters() async {
+    try {
+      final p = _player.platform;
+      if (p is NativePlayer) {
+        final comp = _loudnessComp ? 'volume=3dB,' : '';
+        await p.setProperty('af', '${comp}alimiter=limit=0.95:level=false');
+      }
+    } catch (e) {
+      debugPrint('[BookPlayer] apply audio filters failed: $e');
+    }
+  }
+
   /// 载入持久化的音量（启动时调用）
   Future<void> loadVolume() async {
     try {
@@ -329,14 +387,20 @@ class BookPlayer extends ChangeNotifier {
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.setBool(_kPlayAllowed, _playAllowed);
-      LogCollector.instance.i('Gate', 'persist playAllowed=$_playAllowed（prefs）');
+      LogCollector.instance.i(
+        'Gate',
+        'persist playAllowed=$_playAllowed（prefs）',
+      );
     } catch (e) {
       LogCollector.instance.w('Gate', 'persist prefs 失败: $e');
     }
     try {
       final f = await _gateMarker();
       await f?.writeAsString(_playAllowed ? 'open' : 'locked');
-      LogCollector.instance.i('Gate', 'persist playAllowed=$_playAllowed（marker）');
+      LogCollector.instance.i(
+        'Gate',
+        'persist playAllowed=$_playAllowed（marker）',
+      );
     } catch (e) {
       LogCollector.instance.w('Gate', 'persist marker 失败: $e');
     }
@@ -377,7 +441,10 @@ class BookPlayer extends ChangeNotifier {
         LogCollector.instance.i('Gate', 'shared_prefs 目录不存在');
       }
     } catch (_) {}
-    LogCollector.instance.i('Gate', 'load 完成 playAllowed=$_playAllowed（冷启动强制锁）');
+    LogCollector.instance.i(
+      'Gate',
+      'load 完成 playAllowed=$_playAllowed（冷启动强制锁）',
+    );
     debugPrint('[BookPlayer] load playAllowed=$_playAllowed');
     if (!_gateReady.isCompleted) _gateReady.complete();
   }
@@ -404,8 +471,10 @@ class BookPlayer extends ChangeNotifier {
       final sp = await SharedPreferences.getInstance();
       await sp.setString('audio_focus_mode', mode);
     } catch (_) {}
-    LogCollector.instance
-        .i('Gate', '音频焦点模式切换 → $mode${changed ? "" : "（无变化）"}');
+    LogCollector.instance.i(
+      'Gate',
+      '音频焦点模式切换 → $mode${changed ? "" : "（无变化）"}',
+    );
     if (mode == 'listen') {
       unawaited(AudioFocus.instance.registerPhoneListener());
       // 切到听书且正在播放：立即开启音乐流轮询
@@ -471,8 +540,8 @@ class BookPlayer extends ChangeNotifier {
 
   Chapter? get currentChapter =>
       _chapters.isNotEmpty && _index < _chapters.length
-          ? _chapters[_index]
-          : null;
+      ? _chapters[_index]
+      : null;
 
   bool get hasNext => _index < _chapters.length - 1;
   bool get hasPrev => _index > 0;
@@ -490,6 +559,7 @@ class BookPlayer extends ChangeNotifier {
     unawaited(_loadFocusMode());
     unawaited(loadRate());
     unawaited(loadVolume());
+    unawaited(loadLoudnessComp());
     unawaited(_applyMpvCache());
     _startCacheRamp();
     _player.stream.completed.listen((_) async {
@@ -556,13 +626,15 @@ class BookPlayer extends ChangeNotifier {
       // 被打断挂起期间（_pausedByInterruption）保持轮询，否则收不到
       // 「助手释放 → 音乐流恢复」的信号；用户手动暂停/熄火才关闭
       if (_focusMode == 'listen') {
-        unawaited(AudioFocus.instance.setMusicWatch(
-          playing || _pausedByInterruption,
-        ));
+        unawaited(
+          AudioFocus.instance.setMusicWatch(playing || _pausedByInterruption),
+        );
       }
     });
     _player.stream.buffering.listen((final buffering) {
-      debugPrint('[BookPlayer] buffering=$buffering playing=${_player.state.playing}');
+      debugPrint(
+        '[BookPlayer] buffering=$buffering playing=${_player.state.playing}',
+      );
       if (buffering) _bufferedInLastTick = true;
       _pushState();
       notifyListeners();
@@ -712,7 +784,10 @@ class BookPlayer extends ChangeNotifier {
 
   /// 熄屏（车机熄火/休眠）：保存进度、暂停、锁播放门闩（持久化到盘）
   Future<void> handleScreenOff() async {
-    LogCollector.instance.i('Player', 'handleScreenOff()：熄屏/熄火，设 _playAllowed=false');
+    LogCollector.instance.i(
+      'Player',
+      'handleScreenOff()：熄屏/熄火，设 _playAllowed=false',
+    );
     // 熄火即退出场景：进程可能随 Activity 销毁被杀，日志立即静默自动保存（best-effort）
     unawaited(LogCollector.instance.autoSave());
     _playAllowed = false;
@@ -789,8 +864,10 @@ class BookPlayer extends ChangeNotifier {
       var opened = false;
       for (final url in candidates) {
         try {
-          await _player.open(Media(url, httpHeaders: _streamHeaders()),
-              play: false);
+          await _player.open(
+            Media(url, httpHeaders: _streamHeaders()),
+            play: false,
+          );
           if (mySession != _session) {
             debugPrint('[BookPlayer] 重连期间已被停止，放弃');
             await _player.stop();
@@ -838,13 +915,15 @@ class BookPlayer extends ChangeNotifier {
     final nextIndex = _index + 1;
     if (nextIndex < 0 || nextIndex >= _chapters.length) return;
     final nextChapter = _chapters[nextIndex];
-    unawaited(_shelf.updateProgress(
-      book.bvid,
-      cid: nextChapter.cid,
-      chapterIndex: nextIndex,
-      positionMs: 0,
-      chapterDurationMs: nextChapter.duration * 1000,
-    ));
+    unawaited(
+      _shelf.updateProgress(
+        book.bvid,
+        cid: nextChapter.cid,
+        chapterIndex: nextIndex,
+        positionMs: 0,
+        chapterDurationMs: nextChapter.duration * 1000,
+      ),
+    );
   }
 
   /// 播到片尾后回退一小段：否则流已处于 EOF，再按播放会毫无反应
@@ -889,14 +968,24 @@ class BookPlayer extends ChangeNotifier {
       unawaited(_onFocusInterruptedListen());
       return;
     }
-    LogCollector.instance.i('Player', 'TRANSIENT 打断：先 duck，${_transientPauseDelay.inSeconds}s 后未恢复才 pause');
-    debugPrint('[BookPlayer] TRANSIENT 打断：先 duck，${_transientPauseDelay.inSeconds}s 后未恢复才 pause');
+    LogCollector.instance.i(
+      'Player',
+      'TRANSIENT 打断：先 duck，${_transientPauseDelay.inSeconds}s 后未恢复才 pause',
+    );
+    debugPrint(
+      '[BookPlayer] TRANSIENT 打断：先 duck，${_transientPauseDelay.inSeconds}s 后未恢复才 pause',
+    );
     unawaited(_duckVolume());
     _transientPauseTimer?.cancel();
     _transientPauseTimer = Timer(_transientPauseDelay, () async {
       if (_player.state.playing) {
-        LogCollector.instance.w('Player', 'TRANSIENT 打断超 ${_transientPauseDelay.inSeconds}s 未恢复（来电/语音助手），真正 pause');
-        debugPrint('[BookPlayer] TRANSIENT 打断超 ${_transientPauseDelay.inSeconds}s 未恢复（来电/语音助手），暂停');
+        LogCollector.instance.w(
+          'Player',
+          'TRANSIENT 打断超 ${_transientPauseDelay.inSeconds}s 未恢复（来电/语音助手），真正 pause',
+        );
+        debugPrint(
+          '[BookPlayer] TRANSIENT 打断超 ${_transientPauseDelay.inSeconds}s 未恢复（来电/语音助手），暂停',
+        );
         await _pauseForInterruption();
       }
     });
@@ -935,7 +1024,10 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _onMusicStreamLost() async {
     if (_focusMode != 'listen') return;
     if (!_player.state.playing) {
-      LogCollector.instance.i('MusicWatch', 'musicInactive 但未在播放（用户暂停/系统暂停）→ 忽略');
+      LogCollector.instance.i(
+        'MusicWatch',
+        'musicInactive 但未在播放（用户暂停/系统暂停）→ 忽略',
+      );
       return;
     }
     LogCollector.instance.w('MusicWatch', '音乐流中断，3s 后复查…');
@@ -964,7 +1056,10 @@ class BookPlayer extends ChangeNotifier {
       return;
     }
     if (!_playAllowed) return;
-    LogCollector.instance.i('Player', '听书模式：音乐流恢复（打断结束），${_assistantExitDelay.inSeconds}s 后续播');
+    LogCollector.instance.i(
+      'Player',
+      '听书模式：音乐流恢复（打断结束），${_assistantExitDelay.inSeconds}s 后续播',
+    );
     debugPrint('[BookPlayer] 轮询探测到打断结束，${_assistantExitDelay.inSeconds}s 后恢复');
     _assistantResumeTimer?.cancel();
     _assistantResumeTimer = Timer(_assistantExitDelay, () {
@@ -989,32 +1084,49 @@ class BookPlayer extends ChangeNotifier {
     await _gateReady.future;
     if (!_playAllowed) {
       // 熄火休眠/冷启动后还没打开应用：焦点恢复也不能自己响
-      LogCollector.instance.i('Player', '焦点 gained 但 _playAllowed=false（熄火未开）→ 跳过恢复');
+      LogCollector.instance.i(
+        'Player',
+        '焦点 gained 但 _playAllowed=false（熄火未开）→ 跳过恢复',
+      );
       _pausedByInterruption = false;
       return;
     }
     // 二道防线：熄火瞬间的焦点/媒体事件早于 SCREEN_OFF 时，原生已落盘 locked
     if (await _diskGateLocked()) {
-      LogCollector.instance.w('Player', '焦点 gained 但磁盘 marker=locked（原生已锁熄火）→ 跳过恢复');
+      LogCollector.instance.w(
+        'Player',
+        '焦点 gained 但磁盘 marker=locked（原生已锁熄火）→ 跳过恢复',
+      );
       _pausedByInterruption = false;
       return;
     }
     if (!_pausedByInterruption) {
-      LogCollector.instance.i('Player', '焦点 gained 但 _pausedByInterruption=false（之前是 DUCK，没 pause 过）');
+      LogCollector.instance.i(
+        'Player',
+        '焦点 gained 但 _pausedByInterruption=false（之前是 DUCK，没 pause 过）',
+      );
       return;
     }
     if (_focusMode == 'listen') {
       final cs = await AudioFocus.instance.getCallState();
       if (cs != 'idle') {
         // 通话还没结束：等 callEnded 事件触发恢复
-        LogCollector.instance.i('Player', '听书模式：gained 但通话仍进行($cs) → 等 callEnded 恢复');
+        LogCollector.instance.i(
+          'Player',
+          '听书模式：gained 但通话仍进行($cs) → 等 callEnded 恢复',
+        );
         return;
       }
       if (_pausedByAssistant) {
         // 语音助手：GAIN（助手释放焦点）后再延迟 5s 恢复，
         // 等助手彻底退出唤醒（不再说话约 5s 自动退出），防连续对话抢焦点
-        LogCollector.instance.i('Player', '听书模式：语音助手释放焦点，${_assistantExitDelay.inSeconds}s 后恢复播放');
-        debugPrint('[BookPlayer] 听书模式：助手退出唤醒，${_assistantExitDelay.inSeconds}s 后恢复');
+        LogCollector.instance.i(
+          'Player',
+          '听书模式：语音助手释放焦点，${_assistantExitDelay.inSeconds}s 后恢复播放',
+        );
+        debugPrint(
+          '[BookPlayer] 听书模式：助手退出唤醒，${_assistantExitDelay.inSeconds}s 后恢复',
+        );
         _assistantResumeTimer?.cancel();
         _assistantResumeTimer = Timer(_assistantExitDelay, () {
           unawaited(_resumeFromInterruption());
@@ -1055,7 +1167,11 @@ class BookPlayer extends ChangeNotifier {
 
   /// 开始听书：自动从上次进度继续。失败时回滚，保持原播放状态
   /// 返回是否成功进入播放
-  Future<bool> playBook(Book book, {int resumeIndex = 0, int resumeMs = 0}) async {
+  Future<bool> playBook(
+    Book book, {
+    int resumeIndex = 0,
+    int resumeMs = 0,
+  }) async {
     _ensureNotificationPermission();
     List<Chapter> chapters;
     if (_book?.bvid == book.bvid && _chapters.isNotEmpty) {
@@ -1082,8 +1198,12 @@ class BookPlayer extends ChangeNotifier {
     final idx = resumeIndex >= 0 && resumeIndex < chapters.length
         ? resumeIndex
         : 0;
-    return _loadTarget(idx,
-        resumeMs: resumeMs, newBook: book, newChapters: chapters);
+    return _loadTarget(
+      idx,
+      resumeMs: resumeMs,
+      newBook: book,
+      newChapters: chapters,
+    );
   }
 
   /// 从书架/离线入口播放一本书：在线优先，取不到就退回本地缓存
@@ -1116,11 +1236,16 @@ class BookPlayer extends ChangeNotifier {
 
     // ② 在线拿到了章节：正常播放（命中缓存的集自动播本地文件）
     if (chapters.isNotEmpty) {
-      final idx = sb.lastChapterIndex >= 0 && sb.lastChapterIndex < chapters.length
+      final idx =
+          sb.lastChapterIndex >= 0 && sb.lastChapterIndex < chapters.length
           ? sb.lastChapterIndex
           : 0;
-      final ok = await _loadTarget(idx,
-          resumeMs: sb.positionMs, newBook: book, newChapters: chapters);
+      final ok = await _loadTarget(
+        idx,
+        resumeMs: sb.positionMs,
+        newBook: book,
+        newChapters: chapters,
+      );
       if (ok) return ShelfPlayOutcome.ok;
       // 没播起来（多半是没网，且要续听的那一集没缓存）→ 退回本地已缓存的集
     }
@@ -1174,6 +1299,7 @@ class BookPlayer extends ChangeNotifier {
     int resumeMs = 0,
     Book? newBook,
     List<Chapter>? newChapters,
+
     /// 本次传入的章节列表是否是**完整目录**（在线列表＝完整；
     /// 离线时从缓存索引拼出来的只有已缓存的那几集，不能当整本书的章节数）
     bool chaptersComplete = true,
@@ -1253,8 +1379,10 @@ class BookPlayer extends ChangeNotifier {
           final url = candidates[i];
           try {
             // 有续播位置时先打开再精确跳转，保证落点准确到秒
-            await _player.open(Media(url, httpHeaders: _streamHeaders()),
-                play: resumeMs <= 0);
+            await _player.open(
+              Media(url, httpHeaders: _streamHeaders()),
+              play: resumeMs <= 0,
+            );
             // open 后倍速可能被播放器复位，这里显式恢复
             if (_rate != 1.0) await _player.setRate(_rate);
             if (resumeMs > 0) {
@@ -1333,9 +1461,9 @@ class BookPlayer extends ChangeNotifier {
 
   /// media_kit 请求流媒体时需要的请求头（否则 B 站 CDN 返回 403/412）
   Map<String, String> _streamHeaders() => const {
-        'User-Agent': BiliEndpoints.userAgent,
-        'Referer': BiliEndpoints.home,
-      };
+    'User-Agent': BiliEndpoints.userAgent,
+    'Referer': BiliEndpoints.home,
+  };
 
   /// 候选音频地址列表：AAC 优先（稳定），flac/dolby 兜底；http 地址统一转 https
   Future<List<String>> _fetchStreamCandidates(int cid) async {
@@ -1346,8 +1474,10 @@ class BookPlayer extends ChangeNotifier {
     }
     final audio = await _api.playUrl(_book!.bvid, cid);
     _lastAudio = audio;
-    debugPrint('[BookPlayer] 拿到音频: ${audio.tracks.length}条AAC '
-        'flac=${audio.flac?.baseUrl.isNotEmpty} dolby=${audio.dolby?.baseUrl.isNotEmpty}');
+    debugPrint(
+      '[BookPlayer] 拿到音频: ${audio.tracks.length}条AAC '
+      'flac=${audio.flac?.baseUrl.isNotEmpty} dolby=${audio.dolby?.baseUrl.isNotEmpty}',
+    );
 
     final list = <String>[];
     void add(AudioTrack? t) {
@@ -1360,7 +1490,8 @@ class BookPlayer extends ChangeNotifier {
       }
     }
 
-    final aac = [...audio.tracks]..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+    final aac = [...audio.tracks]
+      ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
     for (final t in aac) {
       add(t);
     }
@@ -1369,8 +1500,10 @@ class BookPlayer extends ChangeNotifier {
 
     final uniq = list.toSet().toList();
     if (uniq.isNotEmpty) {
-      _urlCache[cid] =
-          (url: uniq.first, ts: DateTime.now().millisecondsSinceEpoch);
+      _urlCache[cid] = (
+        url: uniq.first,
+        ts: DateTime.now().millisecondsSinceEpoch,
+      );
       if (_urlCache.length > 6) {
         final eldest = _urlCache.keys.first;
         _urlCache.remove(eldest);
@@ -1394,8 +1527,9 @@ class BookPlayer extends ChangeNotifier {
         artist: _book!.cleanTitle,
         album: _book!.cleanTitle,
         artUri: pic.isEmpty ? null : Uri.tryParse(pic),
-        duration:
-            dur > Duration.zero ? dur : Duration(seconds: chapter.duration),
+        duration: dur > Duration.zero
+            ? dur
+            : Duration(seconds: chapter.duration),
       ),
     );
     _pushState(force: true);
@@ -1424,10 +1558,10 @@ class BookPlayer extends ChangeNotifier {
     final processing = _loading
         ? AudioProcessingState.buffering
         : _error != null
-            ? AudioProcessingState.error
-            : _loaded
-                ? AudioProcessingState.ready
-                : AudioProcessingState.idle;
+        ? AudioProcessingState.error
+        : _loaded
+        ? AudioProcessingState.ready
+        : AudioProcessingState.idle;
 
     h.playbackState.add(
       PlaybackState(
@@ -1501,7 +1635,10 @@ class BookPlayer extends ChangeNotifier {
     }
     // 二道防线：熄火瞬间 PLAY 早于 SCREEN_OFF 时，原生已把 locked 落盘
     if (await _diskGateLocked()) {
-      LogCollector.instance.w('Gate', '媒体播放指令被拒：磁盘 marker=locked（原生已锁熄火，PLAY 先于 SCREEN_OFF）');
+      LogCollector.instance.w(
+        'Gate',
+        '媒体播放指令被拒：磁盘 marker=locked（原生已锁熄火，PLAY 先于 SCREEN_OFF）',
+      );
       debugPrint('[BookPlayer] 磁盘门闩已锁，忽略媒体播放指令');
       return false;
     }
@@ -1661,6 +1798,7 @@ class BookPlayer extends ChangeNotifier {
 
   /// 正在计数的是哪个 bvid
   String? _tallyBvid;
+
   /// 上次出现的位置，用来累计增量
   Duration _lastTallyPos = Duration.zero;
 
@@ -1723,7 +1861,8 @@ class BookPlayer extends ChangeNotifier {
   /// 「已加载的完整列表 → 在线接口 → 书架里存的 → 缓存索引」，
   /// 保证任何情况下目录里都是**真实章节**，而不是一条占位项。
   Future<({List<Chapter> chapters, bool complete})> resolveChapters(
-      String bvid) async {
+    String bvid,
+  ) async {
     if (_book?.bvid == bvid && _chapters.isNotEmpty) {
       return (chapters: [..._chapters], complete: _chaptersComplete);
     }
@@ -1753,7 +1892,10 @@ class BookPlayer extends ChangeNotifier {
   /// 返回结果要区分「文件真的没了」和「其它原因打不开」——
   /// 两者对用户是完全不同的处境，不能一律提示「缓存文件已失效」。
   Future<CachePlayOutcome> playCachedEntry(
-      String bvid, int cid, Book book) async {
+    String bvid,
+    int cid,
+    Book book,
+  ) async {
     _ensureNotificationPermission();
 
     // 文件得真的在，否则没有「离线播放」这回事
@@ -1769,9 +1911,17 @@ class BookPlayer extends ChangeNotifier {
     if (index < 0) {
       // 离线时列表来自缓存索引，理论上必然包含这一集；兜底补一条，
       // 免得出现「目录里找不到自己点的这一集」
-      final fromCache = _cache.entriesOf(bvid)
-          .firstWhere((e) => e.cid == cid, orElse: () => CacheEntry(
-              bvid: bvid, cid: cid, bookTitle: book.cleanTitle, chapterTitle: ''));
+      final fromCache = _cache
+          .entriesOf(bvid)
+          .firstWhere(
+            (e) => e.cid == cid,
+            orElse: () => CacheEntry(
+              bvid: bvid,
+              cid: cid,
+              bookTitle: book.cleanTitle,
+              chapterTitle: '',
+            ),
+          );
       chapters.add(fromCache.toChapter());
       index = chapters.length - 1;
     }
@@ -1786,14 +1936,18 @@ class BookPlayer extends ChangeNotifier {
       shelf = _shelf.byBvid(bvid);
     }
     // 离线播放同样要续播：只有当书架记录的就是这一集时才恢复进度
-    final resumeMs = (shelf != null && shelf.lastCid == cid) ? shelf.positionMs : 0;
+    final resumeMs = (shelf != null && shelf.lastCid == cid)
+        ? shelf.positionMs
+        : 0;
 
     // 交给统一加载路径：这一集命中缓存就播本地，否则照常走在线
-    final ok = await _loadTarget(index,
-        resumeMs: resumeMs,
-        newBook: target,
-        newChapters: chapters,
-        chaptersComplete: resolved.complete);
+    final ok = await _loadTarget(
+      index,
+      resumeMs: resumeMs,
+      newBook: target,
+      newChapters: chapters,
+      chaptersComplete: resolved.complete,
+    );
 
     if (!ok) {
       // 文件在却没能起播：交给统一路径已经尝试过在线回退，这里只报「没播成」
@@ -1809,8 +1963,7 @@ class BookPlayer extends ChangeNotifier {
     try {
       final cached = _urlCache[cid];
       if (cached != null &&
-          DateTime.now().millisecondsSinceEpoch - cached.ts <
-              90 * 60 * 1000) {
+          DateTime.now().millisecondsSinceEpoch - cached.ts < 90 * 60 * 1000) {
         return cached.url;
       }
       final audio = await _api.playUrl(bvid, cid);
@@ -1825,7 +1978,8 @@ class BookPlayer extends ChangeNotifier {
         }
       }
 
-      final aac = [...audio.tracks]..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+      final aac = [...audio.tracks]
+        ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
       for (final t in aac) {
         add(t);
       }
@@ -1833,7 +1987,10 @@ class BookPlayer extends ChangeNotifier {
       add(audio.dolby);
       final uniq = urls.toSet().toList();
       if (uniq.isEmpty) return null;
-      _urlCache[cid] = (url: uniq.first, ts: DateTime.now().millisecondsSinceEpoch);
+      _urlCache[cid] = (
+        url: uniq.first,
+        ts: DateTime.now().millisecondsSinceEpoch,
+      );
       if (_urlCache.length > 12) {
         _urlCache.remove(_urlCache.keys.first);
       }
@@ -1845,9 +2002,8 @@ class BookPlayer extends ChangeNotifier {
   }
 
   /// 缓存播放位置（用于离线时恢复进度不依赖网络）
-  Duration? get position => _player.state.duration > Duration.zero
-      ? _player.state.position
-      : null;
+  Duration? get position =>
+      _player.state.duration > Duration.zero ? _player.state.position : null;
   Duration get currentPosition => _player.state.position;
   Duration get currentDuration => _player.state.duration;
   bool get isPlaying => _player.state.playing;
