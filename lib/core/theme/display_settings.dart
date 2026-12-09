@@ -15,14 +15,14 @@ enum DeviceProfile {
   car;
 
   String get label => switch (this) {
-        DeviceProfile.phone => '车机（竖屏）',
-        DeviceProfile.car => '车机（横屏）',
-      };
+    DeviceProfile.phone => '车机（竖屏）',
+    DeviceProfile.car => '车机（横屏）',
+  };
 
   String get desc => switch (this) {
-        DeviceProfile.phone => '大屏手机布局，底部导航、触屏操作，适合竖装中控',
-        DeviceProfile.car => '宽屏侧栏布局，预留顶部状态栏空间，字号放大',
-      };
+    DeviceProfile.phone => '大屏手机布局，底部导航、触屏操作，适合竖装中控',
+    DeviceProfile.car => '宽屏侧栏布局，预留顶部状态栏空间，字号放大',
+  };
 }
 
 /// 屏幕显示设置：使用设备、整体缩放、字号、封面尺寸与四周边距。
@@ -54,8 +54,12 @@ class DisplaySettings extends ChangeNotifier {
   static const double maxScale = 1.4;
   static const double minTextScale = 0.8;
   static const double maxTextScale = 2.0;
-  static const double minCoverScale = 0.6;
-  static const double maxCoverScale = 1.3;
+  static const double minCoverScale = 0.5;
+  static const double maxCoverScale = 1.5;
+
+  /// 封面尺寸基准：滑杆（50%~150%）在此基准上缩放。
+  /// 车机横屏 = 1.53（旧默认 0.85 × 1.8，即 180% 视觉档），手机 = 1.0。
+  static const double carCoverBase = 1.53;
   static const double maxMargin = 30;
 
   // ---- 分辨率智能适配（移植 LMPlayer 方案）----
@@ -115,8 +119,14 @@ class DisplaySettings extends ChangeNotifier {
   /// 字号额外缩放（在系统/车机补偿之上再乘一次）
   double get textScale => _textScale;
 
-  /// 封面尺寸系数：>1 封面更大（每行列数更少）
-  double get coverScale => _coverScale;
+  /// 封面尺寸有效系数 = 设备基准 × 滑杆系数。
+  /// 滑杆（50%~150%，默认 100%）在设备基准上缩放：车机默认 1.53、手机 1.0。
+  /// 所有渲染消费方（列数、间距）都用这个有效值。
+  double get coverScale =>
+      (_device == DeviceProfile.car ? carCoverBase : 1.0) * _coverScale;
+
+  /// 封面尺寸滑杆原始系数（50%~150%，默认 1.0=100%）——设置页展示/调整用
+  double get coverScaleSlider => _coverScale;
 
   // 边距按屏幕宽高的百分比计算
   double get marginTop => _marginTop;
@@ -154,6 +164,13 @@ class DisplaySettings extends ChangeNotifier {
     _scale = sp.getDouble(_kScale) ?? 1.0;
     _textScale = sp.getDouble(_kTextScale) ?? 1.0;
     _coverScale = sp.getDouble(_kCoverScale) ?? 1.0;
+    // 旧版语义迁移：存储值曾是「原始系数」（车机默认 0.85），
+    // 新语义是「相对设备基准的滑杆系数」。车机端除以旧默认 0.85，
+    // 保留用户相对旧默认的调整比例（未调过的 0.85 → 100%；1.3 → 153%→钳 150%）；
+    // 手机端基准 1.0，语义不变无需迁移。
+    if (_device == DeviceProfile.car && _coverScale != 1.0) {
+      _coverScale = (_coverScale / 0.85).clamp(minCoverScale, maxCoverScale);
+    }
     _marginTop = sp.getDouble(_kMarginTop) ?? 0;
     _marginBottom = sp.getDouble(_kMarginBottom) ?? 0;
     _marginLeft = sp.getDouble(_kMarginLeft) ?? 0;
@@ -201,8 +218,12 @@ class DisplaySettings extends ChangeNotifier {
     try {
       final px = await _channel.invokeMethod<int>('statusBarInset') ?? 0;
       final dpr =
-          WidgetsBinding.instance.platformDispatcher.implicitView?.devicePixelRatio ??
-              1.0;
+          WidgetsBinding
+              .instance
+              .platformDispatcher
+              .implicitView
+              ?.devicePixelRatio ??
+          1.0;
       _setSystemBarTop(px <= 0 ? 0 : px / dpr);
     } catch (_) {
       // 通道不可用时按无避让处理
@@ -247,10 +268,11 @@ class DisplaySettings extends ChangeNotifier {
         _marginLeft = 0;
         _marginRight = 0;
       case DeviceProfile.car:
-        // 顶部留 7% 避开中控状态栏；字号放大、封面缩小，两者独立可调
+        // 顶部留 7% 避开中控状态栏；字号放大，两者独立可调。
+        // 封面滑杆默认 100% → 有效系数 = 车机基准 1.53（旧默认 0.85 的 180%）
         _scale = 1.0;
         _textScale = 1.3;
-        _coverScale = 0.85;
+        _coverScale = 1.0;
         _marginTop = 7;
         _marginBottom = 0;
         _marginLeft = 0;
@@ -258,7 +280,8 @@ class DisplaySettings extends ChangeNotifier {
     }
   }
 
-  Future<void> setScale(double v) => _set(() => _scale = _clamp(v, minScale, maxScale));
+  Future<void> setScale(double v) =>
+      _set(() => _scale = _clamp(v, minScale, maxScale));
   Future<void> setTextScale(double v) =>
       _set(() => _textScale = _clamp(v, minTextScale, maxTextScale));
   Future<void> setCoverScale(double v) =>
@@ -301,9 +324,10 @@ class DisplaySettings extends ChangeNotifier {
     if (!_autoResolution) return 1.0;
     final w = physical.width <= 0 ? 1.0 : physical.width;
     final h = physical.height <= 0 ? 1.0 : physical.height;
-    return (math.min(w / adaptBaseW, h / adaptBaseH))
-        .clamp(adaptMinScale, adaptMaxScale)
-        .toDouble();
+    return (math.min(
+      w / adaptBaseW,
+      h / adaptBaseH,
+    )).clamp(adaptMinScale, adaptMaxScale).toDouble();
   }
 
   /// 实际生效的总缩放 = 用户「缩放」滑杆 × 智能适配系数。

@@ -217,7 +217,8 @@ class ThemePage extends StatelessWidget {
       if (ds.fullscreen) '全屏',
       '缩放 ${(ds.scale * 100).round()}%',
       '字号 ${(ds.textScale * 100).round()}%',
-      '封面 ${(ds.coverScale * 100).round()}%',
+      // 与「外观调节」页同口径：显示滑杆系数（相对设备基准的百分比）
+      '封面 ${(ds.coverScaleSlider * 100).round()}%',
     ];
     if (ds.marginTop > 0) parts.add('上边距 ${ds.marginTop.round()}%');
     if (ds.marginBottom > 0) parts.add('下边距 ${ds.marginBottom.round()}%');

@@ -810,7 +810,9 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     ),
                     Text(
-                      pct > 100 ? '增益模式：限幅器平滑压住峰值，不再破音' : '拖动调节音量，最高可放大到 200%',
+                      pct > 100
+                          ? '增益模式：渐进增益+限幅兜底，高音量不破音不发闷'
+                          : '拖动调节音量，最高可放大到 200%',
                       style: TextStyle(fontSize: 11, color: AppTheme.textHint),
                     ),
                     const SizedBox(height: 4),

@@ -39,8 +39,8 @@ class FavoritesPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: bookGridColumns(context),
-                mainAxisSpacing: 16,
-                crossAxisSpacing: 12,
+                mainAxisSpacing: bookGridMainSpacing(),
+                crossAxisSpacing: bookGridCrossSpacing(),
                 childAspectRatio: 0.52,
               ),
               itemCount: books.length,

@@ -64,6 +64,16 @@ class MainActivity : AudioServiceActivity() {
     private var watchPending: Boolean? = null
     private var watchStreak = 0
 
+    /// 麦克风占用检测（听书模式语音助手「监听阶段」的信号）：
+    /// 日志实锤助手监听用户说话时音乐流不中断（14 分钟会话仅 TTS 瞬间切流 2s），
+    /// isMusicActive 在监听阶段天然失明。助手监听时占用录音会话，轮询
+    /// activeRecordingConfigurations（API 24+，无需权限）即可感知「有人开麦」。
+    /// 开麦立即上报 micActive，闭麦连续 8 次才上报 micIdle（防抖覆盖助手
+    /// 说完话 5-8s 自动退出监听 + TTS 与监听之间的开合麦间隙）。
+    private var micLastStable = false
+    private var micPending: Boolean? = null
+    private var micStreak = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         disableSystemFocusHighlight(window.decorView)
@@ -258,6 +268,29 @@ class MainActivity : AudioServiceActivity() {
                     // Dart 未监听时忽略
                 }
             }
+            // 麦克风占用探测：开麦立即报，闭麦连续 8 次才报（防抖）
+            val micBusy = try {
+                audioManager?.activeRecordingConfigurations?.isNotEmpty() == true
+            } catch (_: Exception) {
+                false
+            }
+            if (micPending == null || micPending != micBusy) {
+                micPending = micBusy
+                micStreak = 1
+            } else {
+                micStreak++
+            }
+            val micNeed = if (micBusy) 1 else 8
+            if (micStreak >= micNeed && micLastStable != micBusy) {
+                micLastStable = micBusy
+                val event = if (micBusy) "micActive" else "micIdle"
+                NativeLog.append(this@MainActivity, "MusicWatch", event)
+                try {
+                    focusCallback?.success(event)
+                } catch (_: Exception) {
+                    // Dart 未监听时忽略
+                }
+            }
             watchHandler.postDelayed(this, 1000)
         }
     }
@@ -271,7 +304,15 @@ class MainActivity : AudioServiceActivity() {
             watchLastStable = currentMusicActive()
             watchPending = null
             watchStreak = 0
-            NativeLog.append(this, "MusicWatch", "watch on, start=$watchLastStable")
+            // 麦克风基准同样取当前真实状态，避免 watch 开启瞬间误报
+            micLastStable = try {
+                audioManager?.activeRecordingConfigurations?.isNotEmpty() == true
+            } catch (_: Exception) {
+                false
+            }
+            micPending = null
+            micStreak = 0
+            NativeLog.append(this, "MusicWatch", "watch on, start=$watchLastStable mic=$micLastStable")
             watchHandler.post(musicWatch)
         } else {
             NativeLog.append(this, "MusicWatch", "watch off")

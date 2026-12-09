@@ -24,7 +24,9 @@ class DeviceService {
     }
     // 退出前日志抓取开启时静默自动保存（进程马上会被杀，这是最后机会）
     try {
-      await LogCollector.instance.autoSave().timeout(const Duration(seconds: 3));
+      await LogCollector.instance.autoSave().timeout(
+        const Duration(seconds: 3),
+      );
     } catch (_) {}
     try {
       await _deviceChannel.invokeMethod<bool>('exit');

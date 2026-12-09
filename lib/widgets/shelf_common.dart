@@ -107,24 +107,30 @@ Future<void> playFromShelf(BuildContext context, ShelfBook sb) async {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: AppTheme.surface,
-          title: Text('作品已下架',
-              style: TextStyle(color: AppTheme.textMain, fontSize: 17)),
+          title: Text(
+            '作品已下架',
+            style: TextStyle(color: AppTheme.textMain, fontSize: 17),
+          ),
           content: Text(
             '《${sb.book.cleanTitle}》在平台上已无法访问（可能被删除或下架），'
             '本地也没有它的离线缓存。\n\n要把这本书移出书架吗？',
             style: TextStyle(
-                color: AppTheme.textSub, fontSize: 13, height: 1.6),
+              color: AppTheme.textSub,
+              fontSize: 13,
+              height: 1.6,
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child:
-                  Text('仅关闭', style: TextStyle(color: AppTheme.textSub)),
+              child: Text('仅关闭', style: TextStyle(color: AppTheme.textSub)),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text('移出并关闭',
-                  style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+              child: Text(
+                '移出并关闭',
+                style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+              ),
             ),
           ],
         ),

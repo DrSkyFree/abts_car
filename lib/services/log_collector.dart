@@ -107,7 +107,9 @@ class LogCollector {
       final text = (await f.readAsString()).trim();
       if (text.isEmpty) return null;
       final lines = text.split('\n');
-      return lines.length > maxLines ? lines.sublist(lines.length - maxLines) : lines;
+      return lines.length > maxLines
+          ? lines.sublist(lines.length - maxLines)
+          : lines;
     } catch (_) {
       return null;
     }
@@ -170,7 +172,9 @@ class LogCollector {
     buffer.writeln('=== 阿B听书 日志导出 ===');
     buffer.writeln('App 版本: 请见关于页面');
     buffer.writeln('导出时间: ${_fmtStamp(DateTime.now())}');
-    buffer.writeln('条目数: ${merged.length}（关键 ${_keyEntries.length} + 普通 ${_entries.length} 去重）');
+    buffer.writeln(
+      '条目数: ${merged.length}（关键 ${_keyEntries.length} + 普通 ${_entries.length} 去重）',
+    );
     buffer.writeln();
     for (final e in merged) {
       buffer.writeln('${e.stamp} [${e._levelLabel}] [${e.source}] ${e.msg}');
@@ -288,10 +292,10 @@ class _LogEntry {
   final String msg;
 
   String get _levelLabel => switch (level) {
-        'V' => 'VERBOSE',
-        'I' => 'INFO',
-        'W' => 'WARN',
-        'E' => 'ERROR',
-        _ => level,
-      };
+    'V' => 'VERBOSE',
+    'I' => 'INFO',
+    'W' => 'WARN',
+    'E' => 'ERROR',
+    _ => level,
+  };
 }

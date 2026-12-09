@@ -303,8 +303,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
             ),
             const Spacer(),
             TextButton(
-              onPressed: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const CachePage())),
+              onPressed: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const CachePage())),
               child: Text(
                 '全部 ${cached.length} 本',
                 style: TextStyle(fontSize: 13, color: AppTheme.accent),
@@ -379,8 +380,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: bookGridColumns(context),
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 12,
+          mainAxisSpacing: bookGridMainSpacing(base: 14),
+          crossAxisSpacing: bookGridCrossSpacing(),
           childAspectRatio: 0.55,
         ),
         itemCount: _browseBooks.length,

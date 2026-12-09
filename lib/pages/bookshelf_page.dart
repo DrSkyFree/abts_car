@@ -83,9 +83,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                 if (last != null || live != null)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: Center(
-                      child: ShelfResumeButton(last: last),
-                    ),
+                    child: Center(child: ShelfResumeButton(last: last)),
                   )
                 else if (books.isNotEmpty)
                   Padding(
@@ -93,8 +91,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                     child: Center(
                       child: Text(
                         '${books.length} 本',
-                        style:
-                            TextStyle(color: AppTheme.textSub, fontSize: 13),
+                        style: TextStyle(color: AppTheme.textSub, fontSize: 13),
                       ),
                     ),
                   ),
@@ -103,11 +100,16 @@ class _BookshelfPageState extends State<BookshelfPage> {
       body: books.isEmpty
           ? const EmptyShelfView()
           : GridView.builder(
-              padding: EdgeInsets.fromLTRB(12, WideMode.useWideLayout(context) ? 12 : 4, 12, 80),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                WideMode.useWideLayout(context) ? 12 : 4,
+                12,
+                80,
+              ),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: bookGridColumns(context),
-                mainAxisSpacing: 16,
-                crossAxisSpacing: 12,
+                mainAxisSpacing: bookGridMainSpacing(),
+                crossAxisSpacing: bookGridCrossSpacing(),
                 childAspectRatio: 0.52,
               ),
               itemCount: books.length,
@@ -122,8 +124,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                   onLongPress: () => confirmRemoveFromShelf(context, sb),
                 );
               },
-             ),
+            ),
     );
   }
 }
-

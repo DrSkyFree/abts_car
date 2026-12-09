@@ -19,8 +19,14 @@ class DisplayFrame extends StatelessWidget {
   static Size logicalSizeFor(Size physical) {
     final ds = DisplaySettings.instance;
     final insets = ds.insetsFor(physical);
-    final availW = (physical.width - insets.horizontal).clamp(1.0, physical.width);
-    final availH = (physical.height - insets.vertical).clamp(1.0, physical.height);
+    final availW = (physical.width - insets.horizontal).clamp(
+      1.0,
+      physical.width,
+    );
+    final availH = (physical.height - insets.vertical).clamp(
+      1.0,
+      physical.height,
+    );
     final zoom = ds.effectiveZoomFor(physical);
     return Size(availW / zoom, availH / zoom);
   }
@@ -38,11 +44,16 @@ class DisplayFrame extends StatelessWidget {
 
     // 没有 AppBar 的宽屏页面也要保证状态栏图标与主题明暗一致
     final overlay = Theme.of(context).brightness == Brightness.dark
-        ? SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent)
-        : SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent);
+        ? SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: Colors.transparent,
+          )
+        : SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: Colors.transparent,
+          );
 
     final insets = ds.insetsFor(mq.size);
-    final hasInsets = insets.top > 0 ||
+    final hasInsets =
+        insets.top > 0 ||
         insets.bottom > 0 ||
         insets.left > 0 ||
         insets.right > 0;
@@ -55,23 +66,27 @@ class DisplayFrame extends StatelessWidget {
     // 系统上报的内边距是外层物理尺寸，换算到缩放后的逻辑坐标系；
     // 车机拿不到状态栏留白（padding 为 0），由用户设置的边距补足。
     EdgeInsets scaled(EdgeInsets e) => EdgeInsets.fromLTRB(
-          e.left / zoom,
-          e.top / zoom,
-          e.right / zoom,
-          e.bottom / zoom,
-        );
+      e.left / zoom,
+      e.top / zoom,
+      e.right / zoom,
+      e.bottom / zoom,
+    );
 
     MediaQueryData base() => mq.copyWith(
-          textScaler: textScaler,
-          navigationMode: wide ? NavigationMode.directional : mq.navigationMode,
-        );
+      textScaler: textScaler,
+      navigationMode: wide ? NavigationMode.directional : mq.navigationMode,
+    );
 
     Widget content;
     if (hasInsets || zoom != 1.0) {
-      final availW =
-          (mq.size.width - insets.horizontal).clamp(1.0, mq.size.width);
-      final availH =
-          (mq.size.height - insets.vertical).clamp(1.0, mq.size.height);
+      final availW = (mq.size.width - insets.horizontal).clamp(
+        1.0,
+        mq.size.width,
+      );
+      final availH = (mq.size.height - insets.vertical).clamp(
+        1.0,
+        mq.size.height,
+      );
       final logical = Size(availW / zoom, availH / zoom);
       content = Padding(
         padding: insets,

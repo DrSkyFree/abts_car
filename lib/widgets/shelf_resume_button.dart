@@ -77,9 +77,9 @@ class _ShelfResumeButtonState extends State<ShelfResumeButton>
         },
         onTap: () {
           if (liveBook != null) {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PlayerPage()),
-            );
+            Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
           } else if (target != null) {
             playFromShelf(context, target);
           }

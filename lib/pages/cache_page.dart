@@ -7,6 +7,7 @@ import '../core/theme/app_theme.dart';
 import '../models/book.dart';
 import '../player/book_player.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/frosted_sheet.dart';
 import '../widgets/page_scaffold.dart';
 import 'player_page.dart';
 
@@ -28,8 +29,10 @@ class CachePage extends StatelessWidget {
       grouped.putIfAbsent(e.bvid, () => []).add(e);
     }
     final books = grouped.keys.toList()
-      ..sort((a, b) => grouped[b]!.first.cachedAt
-          .compareTo(grouped[a]!.first.cachedAt));
+      ..sort(
+        (a, b) =>
+            grouped[b]!.first.cachedAt.compareTo(grouped[a]!.first.cachedAt),
+      );
 
     return PageScaffold(
       title: const Text('离线缓存'),
@@ -47,7 +50,8 @@ class CachePage extends StatelessWidget {
           ? const _CacheEmpty()
           : ListView.builder(
               padding: const EdgeInsets.only(bottom: 24),
-              itemCount: books.length + 1 + (caching ? 1 : 0) + (showFail ? 1 : 0),
+              itemCount:
+                  books.length + 1 + (caching ? 1 : 0) + (showFail ? 1 : 0),
               itemBuilder: (context, i) {
                 if (i == 0) return _buildSummary(context, cache, all.length);
                 var idx = i - 1;
@@ -69,14 +73,19 @@ class CachePage extends StatelessWidget {
   /// 失败清单：以前失败只写日志（release 包里日志是空实现），
   /// 用户只看到「少了一集」，这里把原因亮出来并支持一键重试。
   Widget _buildFailureCard(
-      BuildContext context, CacheStore cache, List<CacheFailure> failures) {
+    BuildContext context,
+    CacheStore cache,
+    List<CacheFailure> failures,
+  ) {
     final player = context.read<BookPlayer>();
     final danger = Theme.of(context).colorScheme.error;
     // 失败项同样按作品原顺序展示
     final sorted = failures.toList()
-      ..sort((a, b) => a.order == b.order
-          ? a.cid.compareTo(b.cid)
-          : a.order.compareTo(b.order));
+      ..sort(
+        (a, b) => a.order == b.order
+            ? a.cid.compareTo(b.cid)
+            : a.order.compareTo(b.order),
+      );
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       padding: const EdgeInsets.all(14),
@@ -124,7 +133,9 @@ class CachePage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          ...sorted.take(5).map(
+          ...sorted
+              .take(5)
+              .map(
                 (f) => Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
@@ -197,7 +208,11 @@ class CachePage extends StatelessWidget {
   }
 
   Widget _buildBookCard(
-      BuildContext context, CacheStore cache, String bvid, List<CacheEntry> list) {
+    BuildContext context,
+    CacheStore cache,
+    String bvid,
+    List<CacheEntry> list,
+  ) {
     final first = list.first;
     final size = list.fold<int>(0, (s, e) => s + e.sizeBytes);
     return Padding(
@@ -237,7 +252,9 @@ class CachePage extends StatelessWidget {
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppTheme.accent.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(6),
@@ -245,21 +262,25 @@ class CachePage extends StatelessWidget {
                             child: Text(
                               '已缓存 ${list.length} 集',
                               style: TextStyle(
-                                  fontSize: 11, color: AppTheme.accent),
+                                fontSize: 11,
+                                color: AppTheme.accent,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             sizeText(size),
                             style: TextStyle(
-                                fontSize: 11, color: AppTheme.textHint),
+                              fontSize: 11,
+                              color: AppTheme.textHint,
+                            ),
                           ),
                         ],
                       ),
                     ],
                   ),
                 ),
-Icon(Icons.chevron_right_rounded, color: AppTheme.textHint),
+                Icon(Icons.chevron_right_rounded, color: AppTheme.textHint),
               ],
             ),
           ),
@@ -269,16 +290,25 @@ Icon(Icons.chevron_right_rounded, color: AppTheme.textHint),
   }
 
   /// 弹窗：这本书已缓存了哪些集，可播放/单删/全删
-  Future<void> _showBookChapters(BuildContext context, CacheStore cache,
-      String bvid, List<CacheEntry> initial) async {
+  Future<void> _showBookChapters(
+    BuildContext context,
+    CacheStore cache,
+    String bvid,
+    List<CacheEntry> initial,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       scrollControlDisabledMaxHeightRatio: 0.85,
-      showDragHandle: true,
-      builder: (ctx) => _BookChaptersSheet(
-        bvid: bvid,
-        title: initial.isEmpty ? '' : initial.first.bookTitle,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      // 磨砂玻璃容器自带拖拽把手，关闭默认把手
+      showDragHandle: false,
+      builder: (ctx) => FrostedSheet(
+        child: _BookChaptersSheet(
+          bvid: bvid,
+          title: initial.isEmpty ? '' : initial.first.bookTitle,
+        ),
       ),
     );
   }
@@ -296,8 +326,10 @@ Icon(Icons.chevron_right_rounded, color: AppTheme.textHint),
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
         title: const Text('清空缓存'),
-        content: Text('清空全部 ${cache.entries.length} 集离线缓存？此操作不可撤销。',
-            style: TextStyle(color: AppTheme.textMain, fontSize: 14)),
+        content: Text(
+          '清空全部 ${cache.entries.length} 集离线缓存？此操作不可撤销。',
+          style: TextStyle(color: AppTheme.textMain, fontSize: 14),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -348,8 +380,11 @@ class _ProgressCardState extends State<_ProgressCard> {
           Row(
             children: [
               if (paused)
-                Icon(Icons.pause_circle_outline_rounded,
-                    size: 17, color: AppTheme.accent)
+                Icon(
+                  Icons.pause_circle_outline_rounded,
+                  size: 17,
+                  color: AppTheme.accent,
+                )
               else
                 SizedBox(
                   width: 15,
@@ -387,8 +422,11 @@ class _ProgressCardState extends State<_ProgressCard> {
               ),
               IconButton(
                 tooltip: '取消全部任务',
-                icon: Icon(Icons.close_rounded,
-                    size: 22, color: AppTheme.textSub),
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 22,
+                  color: AppTheme.textSub,
+                ),
                 onPressed: () => _confirmCancelAll(context, cache),
               ),
             ],
@@ -396,9 +434,7 @@ class _ProgressCardState extends State<_ProgressCard> {
           if (cur != null) ...[
             const SizedBox(height: 6),
             Text(
-              paused
-                  ? '已中断「${cur.title}」，继续后将重新下载这一集'
-                  : cur.title,
+              paused ? '已中断「${cur.title}」，继续后将重新下载这一集' : cur.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: AppTheme.textSub),
@@ -408,19 +444,16 @@ class _ProgressCardState extends State<_ProgressCard> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  () {
-                    final stat = cache.batchStat;
-                    if (stat.total > 0) {
-                      return '本批共 ${stat.total} 集，已完成 ${stat.done} 集'
-                          '${stat.failed > 0 ? ' · 失败 ${stat.failed} 集' : ''}'
-                          '${cache.queueLength > 0 ? ' · 排队 ${cache.queueLength} 集' : ''}'
-                          ' · 可离开本页';
-                    }
-                    return '排队 ${cache.queueLength} 集 · 可离开本页';
-                  }(),
-                  style: TextStyle(fontSize: 11, color: AppTheme.textHint),
-                ),
+                child: Text(() {
+                  final stat = cache.batchStat;
+                  if (stat.total > 0) {
+                    return '本批共 ${stat.total} 集，已完成 ${stat.done} 集'
+                        '${stat.failed > 0 ? ' · 失败 ${stat.failed} 集' : ''}'
+                        '${cache.queueLength > 0 ? ' · 排队 ${cache.queueLength} 集' : ''}'
+                        ' · 可离开本页';
+                  }
+                  return '排队 ${cache.queueLength} 集 · 可离开本页';
+                }(), style: TextStyle(fontSize: 11, color: AppTheme.textHint)),
               ),
               if (tasks.isNotEmpty)
                 TextButton(
@@ -457,8 +490,7 @@ class _ProgressCardState extends State<_ProgressCard> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color:
-                            isActive ? AppTheme.textMain : AppTheme.textSub,
+                        color: isActive ? AppTheme.textMain : AppTheme.textSub,
                       ),
                     ),
                   ),
@@ -469,8 +501,11 @@ class _ProgressCardState extends State<_ProgressCard> {
                     ),
                   IconButton(
                     tooltip: '取消这一集',
-                    icon: Icon(Icons.close_rounded,
-                        size: 20, color: AppTheme.textHint),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: AppTheme.textHint,
+                    ),
                     onPressed: () => cache.cancelTask(t.bvid, t.cid),
                   ),
                 ],
@@ -497,8 +532,10 @@ class _ProgressCardState extends State<_ProgressCard> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
-        title: Text('取消全部缓存任务',
-            style: TextStyle(color: AppTheme.textMain, fontSize: 17)),
+        title: Text(
+          '取消全部缓存任务',
+          style: TextStyle(color: AppTheme.textMain, fontSize: 17),
+        ),
         content: Text(
           '将取消 $n 个还没下完的任务，已缓存好的集不受影响。',
           style: TextStyle(color: AppTheme.textSub, fontSize: 13, height: 1.5),
@@ -510,8 +547,10 @@ class _ProgressCardState extends State<_ProgressCard> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('全部取消',
-                style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+            child: Text(
+              '全部取消',
+              style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+            ),
           ),
         ],
       ),
@@ -558,8 +597,7 @@ class _BookChaptersSheet extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         '已缓存 ${list.length} 集 · ${CachePage.sizeText(size)}',
-                        style:
-                            TextStyle(fontSize: 12, color: AppTheme.textSub),
+                        style: TextStyle(fontSize: 12, color: AppTheme.textSub),
                       ),
                     ],
                   ),
@@ -567,8 +605,10 @@ class _BookChaptersSheet extends StatelessWidget {
                 if (list.isNotEmpty)
                   TextButton(
                     onPressed: () => _confirmDeleteAll(context, cache, list),
-                    child: Text('删除全部',
-                        style: TextStyle(color: AppTheme.textSub, fontSize: 13)),
+                    child: Text(
+                      '删除全部',
+                      style: TextStyle(color: AppTheme.textSub, fontSize: 13),
+                    ),
                   ),
               ],
             ),
@@ -577,9 +617,10 @@ class _BookChaptersSheet extends StatelessWidget {
           Expanded(
             child: list.isEmpty
                 ? Center(
-                    child: Text('缓存已被清空',
-                        style:
-                            TextStyle(fontSize: 13, color: AppTheme.textHint)),
+                    child: Text(
+                      '缓存已被清空',
+                      style: TextStyle(fontSize: 13, color: AppTheme.textHint),
+                    ),
                   )
                 : ListView.builder(
                     itemCount: list.length,
@@ -601,19 +642,23 @@ class _BookChaptersSheet extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 14,
-                            color:
-                                st.done ? AppTheme.textHint : AppTheme.textMain,
+                            color: st.done
+                                ? AppTheme.textHint
+                                : AppTheme.textMain,
                           ),
                         ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              [e.durationText, e.sizeText]
-                                  .where((s) => s.isNotEmpty)
-                                  .join(' · '),
+                              [
+                                e.durationText,
+                                e.sizeText,
+                              ].where((s) => s.isNotEmpty).join(' · '),
                               style: TextStyle(
-                                  fontSize: 11, color: AppTheme.textHint),
+                                fontSize: 11,
+                                color: AppTheme.textHint,
+                              ),
                             ),
                             if (st.text.isNotEmpty)
                               Padding(
@@ -644,8 +689,10 @@ class _BookChaptersSheet extends StatelessWidget {
                               ),
                             if (!st.done && st.progress > 0)
                               Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 4, right: 8),
+                                padding: const EdgeInsets.only(
+                                  top: 4,
+                                  right: 8,
+                                ),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(3),
                                   child: LinearProgressIndicator(
@@ -661,8 +708,11 @@ class _BookChaptersSheet extends StatelessWidget {
                         onTap: () => _playEntry(context, cache, e),
                         trailing: IconButton(
                           tooltip: '删除',
-                          icon: Icon(Icons.delete_outline,
-                              size: 22, color: AppTheme.textSub),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 22,
+                            color: AppTheme.textSub,
+                          ),
                           onPressed: () => _confirmDeleteOne(context, cache, e),
                         ),
                       );
@@ -676,7 +726,9 @@ class _BookChaptersSheet extends StatelessWidget {
 
   /// 这一集的收听状态：是否听完 / 听到哪了
   ({bool done, String text, double progress}) _statusOf(
-      BuildContext context, CacheEntry e) {
+    BuildContext context,
+    CacheEntry e,
+  ) {
     final shelf = context.watch<ShelfStore>().byBvid(e.bvid);
     if (shelf == null) return (done: false, text: '未听', progress: 0);
     // 播放器已标记听完
@@ -717,7 +769,10 @@ class _BookChaptersSheet extends StatelessWidget {
 
   /// 删除单集缓存前的二次确认
   Future<void> _confirmDeleteOne(
-      BuildContext context, CacheStore cache, CacheEntry e) async {
+    BuildContext context,
+    CacheStore cache,
+    CacheEntry e,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -735,8 +790,10 @@ class _BookChaptersSheet extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('删除',
-                style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+            child: Text(
+              '删除',
+              style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+            ),
           ),
         ],
       ),
@@ -746,16 +803,14 @@ class _BookChaptersSheet extends StatelessWidget {
 
   /// 直接播放这一集（离线）
   Future<void> _playEntry(
-      BuildContext context, CacheStore cache, CacheEntry e) async {
+    BuildContext context,
+    CacheStore cache,
+    CacheEntry e,
+  ) async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final player = BookPlayer.instance;
-    final book = Book(
-      bvid: e.bvid,
-      aid: 0,
-      title: e.bookTitle,
-      pic: e.cover,
-    );
+    final book = Book(bvid: e.bvid, aid: 0, title: e.bookTitle, pic: e.cover);
     final r = await player.playCachedEntry(e.bvid, e.cid, book);
     navigator.pop();
     switch (r) {
@@ -764,36 +819,47 @@ class _BookChaptersSheet extends StatelessWidget {
         return;
       case CachePlayOutcome.okOnline:
         // 缓存文件是好的，只是这次没打开：说清楚，别让用户误以为缓存没了
-        messenger.showSnackBar(const SnackBar(
-          content: Text('离线播放失败，已改为在线播放（缓存仍保留）'),
-          duration: Duration(seconds: 3),
-        ));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('离线播放失败，已改为在线播放（缓存仍保留）'),
+            duration: Duration(seconds: 3),
+          ),
+        );
         navigator.push(MaterialPageRoute(builder: (_) => const PlayerPage()));
         return;
       case CachePlayOutcome.fileMissing:
-        messenger.showSnackBar(const SnackBar(
-          content: Text('缓存文件已丢失，请重新缓存'),
-          duration: Duration(seconds: 3),
-        ));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('缓存文件已丢失，请重新缓存'),
+            duration: Duration(seconds: 3),
+          ),
+        );
         return;
       case CachePlayOutcome.failed:
-        messenger.showSnackBar(const SnackBar(
-          content: Text('播放失败，请检查网络后重试'),
-          duration: Duration(seconds: 3),
-        ));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('播放失败，请检查网络后重试'),
+            duration: Duration(seconds: 3),
+          ),
+        );
         return;
     }
   }
 
   Future<void> _confirmDeleteAll(
-      BuildContext context, CacheStore cache, List<CacheEntry> list) async {
+    BuildContext context,
+    CacheStore cache,
+    List<CacheEntry> list,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
         title: const Text('删除缓存'),
-        content: Text('删除这 ${list.length} 集离线缓存？',
-            style: TextStyle(color: AppTheme.textMain, fontSize: 14)),
+        content: Text(
+          '删除这 ${list.length} 集离线缓存？',
+          style: TextStyle(color: AppTheme.textMain, fontSize: 14),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -821,8 +887,11 @@ class _CacheEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.download_for_offline_outlined,
-                size: 52, color: AppTheme.textHint),
+            Icon(
+              Icons.download_for_offline_outlined,
+              size: 52,
+              color: AppTheme.textHint,
+            ),
             const SizedBox(height: 14),
             Text(
               '还没有缓存任何内容',
@@ -834,7 +903,11 @@ class _CacheEmpty extends StatelessWidget {
               '或用「缓存选集」手动勾选几集，无网也能听\n'
               '缓存仅在本应用内播放，有效期 ${CacheStore.ttl.inDays} 天，到期自动清理',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppTheme.textSub, height: 1.6),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.textSub,
+                height: 1.6,
+              ),
             ),
           ],
         ),

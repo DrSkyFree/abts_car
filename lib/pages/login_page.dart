@@ -93,9 +93,9 @@ class _LoginPageState extends State<LoginPage> {
         await LoginStore.instance.refreshFromNav();
         if (_destroyed) return;
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('登录成功，欢迎回来')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('登录成功，欢迎回来')));
         Navigator.of(context).pop(true);
       case 'scanned':
         setState(() => _status = '已扫码，请在手机上点击确认');
@@ -115,22 +115,23 @@ class _LoginPageState extends State<LoginPage> {
     final data = _qrContent;
     final messenger = ScaffoldMessenger.of(context);
     if (data == null || data.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('二维码还没生成，请先刷新')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('二维码还没生成，请先刷新')));
       return;
     }
     setState(() => _saving = true);
     try {
       // 直接截取页面上的二维码（白底，避免透明底在相册里扫不出）
       final boundary =
-          _qrBoundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+          _qrBoundaryKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
       if (boundary == null) throw StateError('二维码未就绪');
       final box = boundary.size;
       final ratio = box.width <= 0 ? 3.0 : (900 / box.width).clamp(2.0, 8.0);
       final image = await boundary.toImage(pixelRatio: ratio);
-      debugPrint('[LoginPage] qr box=${box.width}x${box.height} '
-          'ratio=$ratio out=${image.width}x${image.height}');
+      debugPrint(
+        '[LoginPage] qr box=${box.width}x${box.height} '
+        'ratio=$ratio out=${image.width}x${image.height}',
+      );
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) throw StateError('二维码编码失败');
       final ok = await GalleryService.savePng(
@@ -141,9 +142,7 @@ class _LoginPageState extends State<LoginPage> {
         SnackBar(content: Text(ok ? '二维码已保存到相册' : '保存失败，请检查存储权限')),
       );
     } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('保存失败，请稍后重试')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('保存失败，请稍后重试')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -151,10 +150,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    return PageScaffold(
-      title: const Text('账号'),
-      body: _buildLogin(),
-    );
+    return PageScaffold(title: const Text('账号'), body: _buildLogin());
   }
 
   Widget _buildLogin() {
@@ -191,25 +187,29 @@ class _LoginPageState extends State<LoginPage> {
                       width: 220,
                       height: 220,
                       child: Center(
-                        child:
-                            CircularProgressIndicator(color: AppTheme.accent),
+                        child: CircularProgressIndicator(
+                          color: AppTheme.accent,
+                        ),
                       ),
                     )
                   : _qrContent == null
-                      ? SizedBox(
-                          width: 220,
-                          height: 220,
-                          child: Center(
-                            child: Icon(Icons.qr_code_2_rounded,
-                                size: 72, color: AppTheme.textHint),
-                          ),
-                        )
-                      : QrImageView(
-                          data: _qrContent!,
-                          version: QrVersions.auto,
-                          size: 220,
-                          backgroundColor: Colors.white,
+                  ? SizedBox(
+                      width: 220,
+                      height: 220,
+                      child: Center(
+                        child: Icon(
+                          Icons.qr_code_2_rounded,
+                          size: 72,
+                          color: AppTheme.textHint,
                         ),
+                      ),
+                    )
+                  : QrImageView(
+                      data: _qrContent!,
+                      version: QrVersions.auto,
+                      size: 220,
+                      backgroundColor: Colors.white,
+                    ),
             ),
           ),
         ),

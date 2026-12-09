@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/theme/wide_mode.dart';
+import '../pages/book_detail_page.dart';
 import '../pages/player_page.dart';
 import '../player/book_player.dart';
 import 'marquee_text.dart';
@@ -134,10 +135,27 @@ class MiniPlayer extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Icon(
-                Icons.keyboard_arrow_up_rounded,
-                size: 30,
-                color: AppTheme.textHint,
+              // 目录入口：箭头加大到可视 34 / 点击区 48（车机触控规范），
+              // 点击跳书籍详情页的章节目录，胶囊本体仍进播放页
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    final bvid = player.book!.bvid;
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => BookDetailPage(bvid: bvid),
+                      ),
+                    );
+                  },
+                  child: Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    size: 40,
+                    color: AppTheme.textSub,
+                  ),
+                ),
               ),
             ],
           ),

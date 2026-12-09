@@ -109,7 +109,11 @@ class _AboutPageState extends State<AboutPage> {
             fit: BoxFit.cover,
             errorBuilder: (context, error, stack) => Container(
               color: AppTheme.surfaceHigh,
-              child: Icon(Icons.headset_rounded, size: 40, color: AppTheme.accent),
+              child: Icon(
+                Icons.headset_rounded,
+                size: 40,
+                color: AppTheme.accent,
+              ),
             ),
           ),
         ),
@@ -220,77 +224,89 @@ class _AboutPageState extends State<AboutPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-            children: [
-              Icon(Icons.bug_report_outlined, size: 16, color: enabled ? AppTheme.accent : AppTheme.textSub),
-              const SizedBox(width: 6),
+                children: [
+                  Icon(
+                    Icons.bug_report_outlined,
+                    size: 16,
+                    color: enabled ? AppTheme.accent : AppTheme.textSub,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '日志抓取',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textMain,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (enabled)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppTheme.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '已记录 $count 条',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
               Text(
-                '日志抓取',
+                enabled
+                    ? '正在抓取播放状态、音频焦点、断流重连、熄屏/生命周期等事件。遇到问题后及时关闭并保存，文件将写入车机 Download 目录。'
+                    : '关闭状态。遇到播放异常（被打断后自动恢复/无法恢复、熄屏/熄火后行为不对等）时再手动开启。',
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textMain,
+                  fontSize: 11.5,
+                  color: AppTheme.textHint,
+                  height: 1.6,
                 ),
               ),
-              const Spacer(),
-              if (enabled)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppTheme.accent.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppTheme.accent,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '已记录 $count 条',
+              const SizedBox(height: 10),
+              // 开关行（SwitchListTile 自带独立语义节点，阻止 Row 合并）
+              SwitchListTile.adaptive(
+                value: enabled,
+                onChanged: _onToggle,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                title: Text(
+                  '开启日志抓取',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textMain),
+                ),
+                subtitle: enabled
+                    ? Text(
+                        '点击下方按钮保存后再关闭',
                         style: TextStyle(
                           fontSize: 11,
-                          color: AppTheme.accent,
-                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textHint,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            enabled
-                ? '正在抓取播放状态、音频焦点、断流重连、熄屏/生命周期等事件。遇到问题后及时关闭并保存，文件将写入车机 Download 目录。'
-                : '关闭状态。遇到播放异常（被打断后自动恢复/无法恢复、熄屏/熄火后行为不对等）时再手动开启。',
-            style: TextStyle(
-              fontSize: 11.5,
-              color: AppTheme.textHint,
-              height: 1.6,
-            ),
-          ),
-          const SizedBox(height: 10),
-          // 开关行（SwitchListTile 自带独立语义节点，阻止 Row 合并）
-          SwitchListTile.adaptive(
-            value: enabled,
-            onChanged: _onToggle,
-            contentPadding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
-            title: Text(
-              '开启日志抓取',
-              style: TextStyle(fontSize: 13, color: AppTheme.textMain),
-            ),
-            subtitle: enabled
-                ? Text('点击下方按钮保存后再关闭',
-                    style: TextStyle(fontSize: 11, color: AppTheme.textHint))
-                : null,
-          ),
+                      )
+                    : null,
+              ),
             ],
           ),
         ),
@@ -312,9 +328,13 @@ class _AboutPageState extends State<AboutPage> {
                     label: const Text('停止并保存到 Download'),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      foregroundColor: enabled ? AppTheme.accent : AppTheme.textHint,
+                      foregroundColor: enabled
+                          ? AppTheme.accent
+                          : AppTheme.textHint,
                       side: BorderSide(
-                        color: enabled ? AppTheme.accent.withValues(alpha: 0.5) : AppTheme.divider,
+                        color: enabled
+                            ? AppTheme.accent.withValues(alpha: 0.5)
+                            : AppTheme.divider,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -346,8 +366,8 @@ class _AboutPageState extends State<AboutPage> {
                         color: line.contains('[ERROR]')
                             ? Colors.redAccent
                             : line.contains('[WARN]')
-                                ? Colors.orangeAccent
-                                : AppTheme.textHint,
+                            ? Colors.orangeAccent
+                            : AppTheme.textHint,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -370,12 +390,19 @@ class _AboutPageState extends State<AboutPage> {
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
                       children: [
-                        Icon(Icons.description_rounded, size: 13, color: AppTheme.textHint),
+                        Icon(
+                          Icons.description_rounded,
+                          size: 13,
+                          color: AppTheme.textHint,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             f,
-                            style: TextStyle(fontSize: 11, color: AppTheme.textHint),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textHint,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -402,9 +429,9 @@ class _AboutPageState extends State<AboutPage> {
       final ok = await _ensureStoragePermission();
       if (!ok) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('没有存储写入权限，无法保存日志')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('没有存储写入权限，无法保存日志')));
         }
         if (mounted) setState(() {}); // 刷新 UI（开关未变但可能有延迟）
         return;
@@ -434,10 +461,12 @@ class _AboutPageState extends State<AboutPage> {
       messenger.showSnackBar(SnackBar(content: Text('保存失败：$error')));
     } else {
       final fname = path!.split('/').last;
-      messenger.showSnackBar(SnackBar(
-        content: Text('已保存: $fname\n路径: $path'),
-        duration: const Duration(seconds: 4),
-      ));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('已保存: $fname\n路径: $path'),
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
     setState(() {});
   }
@@ -502,9 +531,7 @@ class _AboutPageState extends State<AboutPage> {
     final ok = await Browser.open(url);
     if (ok) return;
     await Clipboard.setData(ClipboardData(text: url));
-    messenger.showSnackBar(
-      SnackBar(content: Text('$title 链接已复制\n$url')),
-    );
+    messenger.showSnackBar(SnackBar(content: Text('$title 链接已复制\n$url')));
   }
 
   /// 免责声明：与仓库 README 的「开源申明与免责声明」（一~六节）保持一致，

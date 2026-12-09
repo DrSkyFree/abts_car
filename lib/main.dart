@@ -62,11 +62,11 @@ Future<void> main() async {
   // 方向锁放到首帧之后再发：部分车机的窗口管理平台通道偶发无响应，
   // 在 runApp 之前 await 会让首帧永远出不来，表现为卡在启动图。
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values)
-        .timeout(const Duration(seconds: 3))
-        .catchError((Object e) {
-          debugPrint('[main] set orientations failed: $e');
-        });
+    SystemChrome.setPreferredOrientations(
+      DeviceOrientation.values,
+    ).timeout(const Duration(seconds: 3)).catchError((Object e) {
+      debugPrint('[main] set orientations failed: $e');
+    });
   });
 }
 
@@ -169,10 +169,12 @@ class _AbTingShuAppState extends State<AbTingShuApp>
     // 触屏以外的操作（方向盘按键/旋钮）也算用户主动操作
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _splashWatchdog = Timer(const Duration(seconds: 6), _enterHome);
-    _bootstrap().catchError((Object e) {
-      // 启动阶段任何异常都不能让界面停在启动页，交给看门狗兜底
-      debugPrint('[main] bootstrap failed: $e');
-    }).whenComplete(_enterHome);
+    _bootstrap()
+        .catchError((Object e) {
+          // 启动阶段任何异常都不能让界面停在启动页，交给看门狗兜底
+          debugPrint('[main] bootstrap failed: $e');
+        })
+        .whenComplete(_enterHome);
   }
 
   bool _onKeyEvent(KeyEvent event) {
@@ -339,4 +341,3 @@ class _LogCaptureBadge extends StatelessWidget {
     );
   }
 }
-

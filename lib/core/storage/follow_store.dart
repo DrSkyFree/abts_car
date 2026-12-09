@@ -26,8 +26,9 @@ class FollowStore extends ChangeNotifier {
       final arr = jsonDecode(raw) as List;
       _list
         ..clear()
-        ..addAll(arr.map(
-            (e) => UpUser.fromJson((e as Map).cast<String, dynamic>())));
+        ..addAll(
+          arr.map((e) => UpUser.fromJson((e as Map).cast<String, dynamic>())),
+        );
       notifyListeners();
     } catch (_) {}
   }

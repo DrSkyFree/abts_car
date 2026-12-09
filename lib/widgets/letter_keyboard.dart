@@ -38,8 +38,11 @@ class LetterKeyboard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.keyboard_alt_outlined,
-                    size: 18, color: AppTheme.accent),
+                Icon(
+                  Icons.keyboard_alt_outlined,
+                  size: 18,
+                  color: AppTheme.accent,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   '字母搜索',

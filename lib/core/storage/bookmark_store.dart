@@ -42,22 +42,22 @@ class Bookmark {
   }
 
   Map<String, dynamic> toJson() => {
-        'bvid': bvid,
-        'cid': cid,
-        'bookTitle': bookTitle,
-        'chapterTitle': chapterTitle,
-        'positionMs': positionMs,
-        'createdAt': createdAt,
-      };
+    'bvid': bvid,
+    'cid': cid,
+    'bookTitle': bookTitle,
+    'chapterTitle': chapterTitle,
+    'positionMs': positionMs,
+    'createdAt': createdAt,
+  };
 
   factory Bookmark.fromJson(Map<String, dynamic> m) => Bookmark(
-        bvid: m['bvid'] as String? ?? '',
-        cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
-        bookTitle: m['bookTitle'] as String? ?? '',
-        chapterTitle: m['chapterTitle'] as String? ?? '',
-        positionMs: int.tryParse('${m['positionMs'] ?? 0}') ?? 0,
-        createdAt: int.tryParse('${m['createdAt'] ?? 0}') ?? 0,
-      );
+    bvid: m['bvid'] as String? ?? '',
+    cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
+    bookTitle: m['bookTitle'] as String? ?? '',
+    chapterTitle: m['chapterTitle'] as String? ?? '',
+    positionMs: int.tryParse('${m['positionMs'] ?? 0}') ?? 0,
+    createdAt: int.tryParse('${m['createdAt'] ?? 0}') ?? 0,
+  );
 }
 
 /// 播放书签存储（本地持久化，最新在前，跨书通用）
@@ -78,13 +78,14 @@ class BookmarkStore extends ChangeNotifier {
   List<Bookmark> ofBook(String bvid) =>
       _items.where((b) => b.bvid == bvid).toList();
 
-  int countOf(String bvid) =>
-      _items.where((b) => b.bvid == bvid).length;
+  int countOf(String bvid) => _items.where((b) => b.bvid == bvid).length;
 
-  bool hasNear(String bvid, int cid, int positionMs) => _items.any((b) =>
-      b.bvid == bvid &&
-      b.cid == cid &&
-      (b.positionMs - positionMs).abs() < 2000);
+  bool hasNear(String bvid, int cid, int positionMs) => _items.any(
+    (b) =>
+        b.bvid == bvid &&
+        b.cid == cid &&
+        (b.positionMs - positionMs).abs() < 2000,
+  );
 
   Future<void> load() async {
     try {
@@ -94,8 +95,9 @@ class BookmarkStore extends ChangeNotifier {
       final arr = jsonDecode(raw) as List;
       _items
         ..clear()
-        ..addAll(arr.map(
-            (e) => Bookmark.fromJson((e as Map).cast<String, dynamic>())));
+        ..addAll(
+          arr.map((e) => Bookmark.fromJson((e as Map).cast<String, dynamic>())),
+        );
       notifyListeners();
     } catch (e) {
       debugPrint('[BookmarkStore] load failed: $e');

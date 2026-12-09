@@ -44,10 +44,7 @@ class BookCover extends StatelessWidget {
                 width: width,
                 height: height,
                 color: AppTheme.surfaceHigh,
-                child:  Icon(
-                  Icons.menu_book_outlined,
-                  color: AppTheme.textHint,
-                ),
+                child: Icon(Icons.menu_book_outlined, color: AppTheme.textHint),
               ),
               errorWidget: (_, _, _) => _fallback(),
             ),
@@ -55,14 +52,10 @@ class BookCover extends StatelessWidget {
   }
 
   Widget _fallback() => Container(
-        width: width,
-        height: height,
-        color: AppTheme.surfaceHigh,
-        alignment: Alignment.center,
-        child:  Icon(
-          Icons.menu_book_outlined,
-          color: AppTheme.textHint,
-          size: 32,
-        ),
-      );
+    width: width,
+    height: height,
+    color: AppTheme.surfaceHigh,
+    alignment: Alignment.center,
+    child: Icon(Icons.menu_book_outlined, color: AppTheme.textHint, size: 32),
+  );
 }

@@ -19,12 +19,14 @@ void main() {
   });
 
   group('车机预设', () {
-    test('切换车机后套用预设：字号 1.3、封面 0.85、顶边距 7%', () async {
+    test('切换车机后套用预设：字号 1.3、封面有效系数 1.53、顶边距 7%', () async {
       await ds.setDevice(DeviceProfile.car);
       expect(ds.isCar, isTrue);
       expect(ds.scale, 1.0);
       expect(ds.textScale, 1.3);
-      expect(ds.coverScale, 0.85);
+      // 有效系数 = 车机基准 1.53 × 滑杆默认 100%
+      expect(ds.coverScale, 1.53);
+      expect(ds.coverScaleSlider, 1.0);
       expect(ds.marginTop, 7);
       expect(ds.marginBottom, 0);
       expect(ds.marginLeft, 0);
@@ -178,18 +180,18 @@ void main() {
       return cols;
     }
 
-    testWidgets('1920 宽：手机预设 9 列，车机预设因封面 0.85 变为 10 列', (tester) async {
+    testWidgets('1920 宽：手机预设 9 列，车机预设因封面 1.5 变为 6 列', (tester) async {
       await ds.setDevice(DeviceProfile.phone);
       expect(await colsAt(tester, const Size(1920, 720)), 9);
       await ds.setDevice(DeviceProfile.car);
-      expect(await colsAt(tester, const Size(1920, 720)), 10);
+      expect(await colsAt(tester, const Size(1920, 720)), 6);
     });
 
-    testWidgets('封面尺寸独立可调：调到 1.3 后同一块屏只剩 7 列', (tester) async {
+    testWidgets('封面滑杆相对基准缩放：预设 6 列，滑杆 130%（有效 1.99）后 5 列', (tester) async {
       await ds.setDevice(DeviceProfile.car);
-      expect(await colsAt(tester, const Size(1920, 720)), 10);
+      expect(await colsAt(tester, const Size(1920, 720)), 6);
       await ds.setCoverScale(1.3);
-      expect(await colsAt(tester, const Size(1920, 720)), 7);
+      expect(await colsAt(tester, const Size(1920, 720)), 5);
     });
 
     // 高度兜底：屏幕更矮时靠增加列数把行高压回来，保证一屏仍能看到第二行

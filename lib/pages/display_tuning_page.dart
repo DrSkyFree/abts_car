@@ -46,12 +46,13 @@ class DisplayTuningPage extends StatelessWidget {
             ),
             _Stepper(
               label: '封面尺寸',
-              value: _pct(ds.coverScale),
-              onMinus: ds.coverScale > DisplaySettings.minCoverScale
-                  ? () => ds.setCoverScale(ds.coverScale - 0.05)
+              // 滑杆是相对设备基准（车机 1.53 / 手机 1.0）的百分比，默认 100%
+              value: _pct(ds.coverScaleSlider),
+              onMinus: ds.coverScaleSlider > DisplaySettings.minCoverScale
+                  ? () => ds.setCoverScale(ds.coverScaleSlider - 0.05)
                   : null,
-              onPlus: ds.coverScale < DisplaySettings.maxCoverScale
-                  ? () => ds.setCoverScale(ds.coverScale + 0.05)
+              onPlus: ds.coverScaleSlider < DisplaySettings.maxCoverScale
+                  ? () => ds.setCoverScale(ds.coverScaleSlider + 0.05)
                   : null,
             ),
           ];
@@ -80,7 +81,8 @@ class DisplayTuningPage extends StatelessWidget {
               onMinus: marginEnabled && ds.marginBottom > 0
                   ? () => ds.setMarginBottom(ds.marginBottom - 1)
                   : null,
-              onPlus: marginEnabled && ds.marginBottom < DisplaySettings.maxMargin
+              onPlus:
+                  marginEnabled && ds.marginBottom < DisplaySettings.maxMargin
                   ? () => ds.setMarginBottom(ds.marginBottom + 1)
                   : null,
             ),
@@ -100,7 +102,8 @@ class DisplayTuningPage extends StatelessWidget {
               onMinus: marginEnabled && ds.marginRight > 0
                   ? () => ds.setMarginRight(ds.marginRight - 1)
                   : null,
-              onPlus: marginEnabled && ds.marginRight < DisplaySettings.maxMargin
+              onPlus:
+                  marginEnabled && ds.marginRight < DisplaySettings.maxMargin
                   ? () => ds.setMarginRight(ds.marginRight + 1)
                   : null,
             ),
@@ -191,9 +194,7 @@ class DisplayTuningPage extends StatelessWidget {
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       icon: const Icon(Icons.restart_alt_rounded, size: 26),
       label: const Text('恢复默认'),

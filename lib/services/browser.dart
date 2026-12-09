@@ -16,10 +16,7 @@ class Browser {
       return false;
     }
     try {
-      final ok = await _channel.invokeMethod<bool>(
-        'open',
-        {'url': url},
-      );
+      final ok = await _channel.invokeMethod<bool>('open', {'url': url});
       return ok ?? false;
     } catch (_) {
       return false;

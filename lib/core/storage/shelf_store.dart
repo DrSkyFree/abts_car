@@ -39,22 +39,21 @@ class ShelfBook {
     List<int>? doneCids,
     this.totalChapters = 0,
     Map<int, double>? chapterProgress,
-  })  : updatedAt = updatedAt ?? DateTime.now().millisecondsSinceEpoch,
-        doneCids = doneCids ?? <int>[],
-        chapterProgress = chapterProgress ?? <int, double>{};
+  }) : updatedAt = updatedAt ?? DateTime.now().millisecondsSinceEpoch,
+       doneCids = doneCids ?? <int>[],
+       chapterProgress = chapterProgress ?? <int, double>{};
 
   Map<String, dynamic> toJson() => {
-        'book': book.toJson(),
-        'lastCid': lastCid,
-        'lastChapterIndex': lastChapterIndex,
-        'positionMs': positionMs,
-        'chapterDurationMs': chapterDurationMs,
-        'updatedAt': updatedAt,
-        'doneCids': doneCids,
-        'totalChapters': totalChapters,
-        'chapterProgress':
-            chapterProgress.map((k, v) => MapEntry('$k', v)),
-      };
+    'book': book.toJson(),
+    'lastCid': lastCid,
+    'lastChapterIndex': lastChapterIndex,
+    'positionMs': positionMs,
+    'chapterDurationMs': chapterDurationMs,
+    'updatedAt': updatedAt,
+    'doneCids': doneCids,
+    'totalChapters': totalChapters,
+    'chapterProgress': chapterProgress.map((k, v) => MapEntry('$k', v)),
+  };
 
   factory ShelfBook.fromJson(Map<String, dynamic> m) {
     final raw = (m['chapterProgress'] as Map?) ?? const {};
@@ -71,7 +70,8 @@ class ShelfBook {
       positionMs: int.tryParse('${m['positionMs'] ?? 0}') ?? 0,
       chapterDurationMs: int.tryParse('${m['chapterDurationMs'] ?? 0}') ?? 0,
       updatedAt: int.tryParse('${m['updatedAt'] ?? 0}') ?? 0,
-      doneCids: (m['doneCids'] as List?)
+      doneCids:
+          (m['doneCids'] as List?)
               ?.map((e) => int.tryParse('$e') ?? 0)
               .where((e) => e != 0)
               .toList() ??
@@ -94,8 +94,7 @@ class ShelfBook {
     return '$mm:$ss';
   }
 
-  String get progressText =>
-      positionMs <= 0 ? '未开始' : '读到 $positionText';
+  String get progressText => positionMs <= 0 ? '未开始' : '读到 $positionText';
 
   /// 这本书是否已经有收听进度（用于书架是否显示进度徽标）
   bool get hasProgress => positionMs > 0 || doneCids.isNotEmpty;
@@ -111,8 +110,7 @@ class ShelfBook {
     // 章节总数优先用实测值，其次书里带的列表，最后才是 book.pages
     var total = totalChapters > 0
         ? totalChapters
-        : (book.chapters?.length ??
-            (book.pages > 0 ? book.pages : 0));
+        : (book.chapters?.length ?? (book.pages > 0 ? book.pages : 0));
 
     // book.pages 可能偏小（实测《三体》7 个分P只拿到 1）。
     // 既然已经听到第 lastChapterIndex 章了，总数至少得比它大，
@@ -137,9 +135,7 @@ class ShelfBook {
       if (done == 0 && lastChapterIndex > 0) done = lastChapterIndex;
       if (done > total) done = total;
       var cur = 0.0;
-      if (chapterDurationMs > 0 &&
-          positionMs > 0 &&
-          lastChapterIndex >= done) {
+      if (chapterDurationMs > 0 && positionMs > 0 && lastChapterIndex >= done) {
         cur = (positionMs / chapterDurationMs).clamp(0.0, 1.0);
       }
       sum = done + cur;
@@ -172,7 +168,11 @@ class ShelfStore extends ChangeNotifier {
       final list = jsonDecode(raw) as List;
       _books
         ..clear()
-        ..addAll(list.map((e) => ShelfBook.fromJson((e as Map).cast<String, dynamic>())));
+        ..addAll(
+          list.map(
+            (e) => ShelfBook.fromJson((e as Map).cast<String, dynamic>()),
+          ),
+        );
       notifyListeners();
     } catch (_) {}
   }
@@ -236,6 +236,7 @@ class ShelfStore extends ChangeNotifier {
     required int chapterIndex,
     required int positionMs,
     required int chapterDurationMs,
+
     /// 实测的总章节数（播放器从真实章节列表传入），用于整本书进度
     int totalChapters = 0,
   }) async {
@@ -259,8 +260,7 @@ class ShelfStore extends ChangeNotifier {
       if (f > prev) existing.chapterProgress[cid] = f;
       // 上限保护：超过 2000 条时清掉「刚开始听」的条目
       if (existing.chapterProgress.length > 2000) {
-        existing.chapterProgress
-            .removeWhere((_, v) => v < 0.05);
+        existing.chapterProgress.removeWhere((_, v) => v < 0.05);
       }
     }
 

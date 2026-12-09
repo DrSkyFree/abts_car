@@ -41,9 +41,8 @@ class Book {
     this.chapters,
   });
 
-  String get cleanTitle => title
-      .replaceAll('<em class="keyword">', '')
-      .replaceAll('</em>', '');
+  String get cleanTitle =>
+      title.replaceAll('<em class="keyword">', '').replaceAll('</em>', '');
 
   /// 归一化封面地址：`//i0.hdslb.com/...` 与 http 源统一转 https
   static String normalizePic(String input) {
@@ -77,7 +76,9 @@ class Book {
     final h = duration ~/ 3600;
     final m = (duration % 3600) ~/ 60;
     final s = duration % 60;
-    if (h > 0) return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    if (h > 0) {
+      return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    }
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
@@ -127,30 +128,30 @@ class Book {
   }
 
   Map<String, dynamic> toJson() => {
-        'bvid': bvid,
-        'aid': aid,
-        'title': cleanTitle,
-        'pic': pic,
-        'pages': pages,
-        'duration': duration,
-        'author': author,
-        'mid': mid,
-        'authorFace': authorFace,
-        'desc': desc,
-        'play': play,
-      };
+    'bvid': bvid,
+    'aid': aid,
+    'title': cleanTitle,
+    'pic': pic,
+    'pages': pages,
+    'duration': duration,
+    'author': author,
+    'mid': mid,
+    'authorFace': authorFace,
+    'desc': desc,
+    'play': play,
+  };
 
   factory Book.fromJson(Map<String, dynamic> m) => Book(
-        bvid: m['bvid'] as String? ?? '',
-        aid: int.tryParse('${m['aid'] ?? 0}') ?? 0,
-        title: m['title'] as String? ?? '',
-        pic: normalizePic(m['pic'] as String? ?? ''),
-        pages: int.tryParse('${m['pages'] ?? 1}') ?? 1,
-        duration: int.tryParse('${m['duration'] ?? 0}') ?? 0,
-        author: m['author'] as String? ?? '',
-        mid: int.tryParse('${m['mid'] ?? 0}') ?? 0,
-        authorFace: m['authorFace'] as String? ?? '',
-        desc: m['desc'] as String? ?? '',
-        play: int.tryParse('${m['play'] ?? 0}') ?? 0,
-      );
+    bvid: m['bvid'] as String? ?? '',
+    aid: int.tryParse('${m['aid'] ?? 0}') ?? 0,
+    title: m['title'] as String? ?? '',
+    pic: normalizePic(m['pic'] as String? ?? ''),
+    pages: int.tryParse('${m['pages'] ?? 1}') ?? 1,
+    duration: int.tryParse('${m['duration'] ?? 0}') ?? 0,
+    author: m['author'] as String? ?? '',
+    mid: int.tryParse('${m['mid'] ?? 0}') ?? 0,
+    authorFace: m['authorFace'] as String? ?? '',
+    desc: m['desc'] as String? ?? '',
+    play: int.tryParse('${m['play'] ?? 0}') ?? 0,
+  );
 }

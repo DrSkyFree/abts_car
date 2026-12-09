@@ -44,6 +44,7 @@ class _SearchPageState extends State<SearchPage> {
   bool _loadingMore = false;
   bool _noMore = false;
   String? _error;
+
   /// 切换标签时的加载中（此时保持旧数据，页面不跳动）
   bool _switching = false;
 
@@ -95,7 +96,10 @@ class _SearchPageState extends State<SearchPage> {
     if (cut > 0) {
       final last = text.codeUnitAt(text.length - 1);
       final prev = text.codeUnitAt(text.length - 2);
-      if (last >= 0xDC00 && last <= 0xDFFF && prev >= 0xD800 && prev <= 0xDBFF) {
+      if (last >= 0xDC00 &&
+          last <= 0xDFFF &&
+          prev >= 0xD800 &&
+          prev <= 0xDBFF) {
         cut = text.length - 2;
       }
     }
@@ -165,7 +169,9 @@ class _SearchPageState extends State<SearchPage> {
           _loading = false;
           if (list.length < _pageSize) _noMore = true;
         });
-        AppAnalytics.onEvent('search_up', {'has_result': list.isNotEmpty ? 1 : 0});
+        AppAnalytics.onEvent('search_up', {
+          'has_result': list.isNotEmpty ? 1 : 0,
+        });
       } catch (e) {
         if (!mounted) return;
         setState(() {
@@ -202,7 +208,7 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-/// 切换「听书 / UP主」：先把数据取回来再整体替换，切换过程中页面不闪不跳
+  /// 切换「听书 / UP主」：先把数据取回来再整体替换，切换过程中页面不闪不跳
   Future<void> _switchTab(int i) async {
     if (_tab == i || _switching) return;
     final kw = _controller.text.trim();
@@ -293,7 +299,9 @@ class _SearchPageState extends State<SearchPage> {
 
   /// 清空历史前弹窗确认
   Future<void> _confirmClearHistory(
-      BuildContext context, SearchHistoryStore history) async {
+    BuildContext context,
+    SearchHistoryStore history,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -323,7 +331,8 @@ class _SearchPageState extends State<SearchPage> {
     final wide = WideMode.useWideLayout(context);
     final mq = MediaQuery.sizeOf(context);
     // 宽屏且高度充足时才挂字母键盘，避免手机横屏 411dp 高度溢出
-    final showKeyboard = wide &&
+    final showKeyboard =
+        wide &&
         (WideMode.isLeanback(context) || (mq.width >= 960 && mq.height >= 560));
     final fab = _showTopButton
         ? FloatingActionButton.small(
@@ -362,7 +371,10 @@ class _SearchPageState extends State<SearchPage> {
             Expanded(child: content),
             if (showKeyboard) ...[
               VerticalDivider(
-                  width: 0.6, thickness: 0.6, color: AppTheme.divider),
+                width: 0.6,
+                thickness: 0.6,
+                color: AppTheme.divider,
+              ),
               LetterKeyboard(
                 onChar: _appendChar,
                 onBackspace: _backspace,
@@ -383,8 +395,7 @@ class _SearchPageState extends State<SearchPage> {
           IconButton(
             tooltip: '回到发现页',
             onPressed: () => Navigator.of(context).maybePop(),
-            icon: Icon(Icons.close_rounded,
-                color: AppTheme.textSub),
+            icon: Icon(Icons.close_rounded, color: AppTheme.textSub),
           ),
         ],
       ),
@@ -424,15 +435,19 @@ class _SearchPageState extends State<SearchPage> {
             style: TextStyle(fontSize: 15, color: AppTheme.textMain),
             decoration: InputDecoration(
               hintText: '搜索书名 / 作者 / 主播',
-              hintStyle: TextStyle(
-                  fontSize: 14, color: AppTheme.textHint),
-              prefixIcon: Icon(Icons.manage_search_rounded,
-                  color: AppTheme.accent),
+              hintStyle: TextStyle(fontSize: 14, color: AppTheme.textHint),
+              prefixIcon: Icon(
+                Icons.manage_search_rounded,
+                color: AppTheme.accent,
+              ),
               suffixIcon: _controller.text.isEmpty
                   ? null
                   : IconButton(
-                      icon: Icon(Icons.cancel_rounded,
-                          color: AppTheme.textHint, size: 22),
+                      icon: Icon(
+                        Icons.cancel_rounded,
+                        color: AppTheme.textHint,
+                        size: 22,
+                      ),
                       onPressed: _clearText,
                     ),
               // 关闭主题自带的浅色填充与边框，内层只承接渐变描边
@@ -440,7 +455,9 @@ class _SearchPageState extends State<SearchPage> {
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16, vertical: 13),
+                horizontal: 16,
+                vertical: 13,
+              ),
             ),
           ),
         ),
@@ -484,7 +501,9 @@ class _SearchPageState extends State<SearchPage> {
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2, color: AppTheme.accent),
+                  strokeWidth: 2,
+                  color: AppTheme.accent,
+                ),
               ),
             ),
         ],
@@ -494,9 +513,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildBody() {
     if (_loading) {
-      return Center(
-        child: CircularProgressIndicator(color: AppTheme.accent),
-      );
+      return Center(child: CircularProgressIndicator(color: AppTheme.accent));
     }
     if (_error != null) {
       return _ErrorState(
@@ -542,9 +559,7 @@ class _SearchPageState extends State<SearchPage> {
           trailing: shelf.isOnShelf(b.bvid) ? '已在书架' : null,
           onTap: () {
             Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => BookDetailPage(bvid: b.bvid),
-              ),
+              MaterialPageRoute(builder: (_) => BookDetailPage(bvid: b.bvid)),
             );
           },
         );
@@ -568,8 +583,7 @@ class _SearchPageState extends State<SearchPage> {
           leading: CircleAvatar(
             radius: 22,
             backgroundColor: AppTheme.surfaceHigh,
-            backgroundImage:
-                up.face.isNotEmpty ? NetworkImage(up.face) : null,
+            backgroundImage: up.face.isNotEmpty ? NetworkImage(up.face) : null,
             child: up.face.isEmpty
                 ? Icon(Icons.person, color: AppTheme.accent)
                 : null,
@@ -596,8 +610,7 @@ class _SearchPageState extends State<SearchPage> {
           trailing: FilledButton.tonal(
             onPressed: () => follows.toggle(up),
             style: FilledButton.styleFrom(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               minimumSize: const Size(0, 30),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
@@ -607,9 +620,9 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ),
           onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => UpHomePage(up: up)),
-            );
+            Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => UpHomePage(up: up)));
           },
         );
       },
@@ -622,8 +635,7 @@ class _SearchPageState extends State<SearchPage> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Row(
         children: [
-          Icon(Icons.manage_search_rounded,
-              size: 15, color: AppTheme.accent),
+          Icon(Icons.manage_search_rounded, size: 15, color: AppTheme.accent),
           const SizedBox(width: 6),
           Expanded(
             child: Text.rich(
@@ -660,7 +672,9 @@ class _SearchPageState extends State<SearchPage> {
             width: 22,
             height: 22,
             child: CircularProgressIndicator(
-                strokeWidth: 2.5, color: AppTheme.accent),
+              strokeWidth: 2.5,
+              color: AppTheme.accent,
+            ),
           ),
         ),
       );
@@ -692,8 +706,11 @@ class _SearchPageState extends State<SearchPage> {
             trailing: IconButton(
               tooltip: '清空历史',
               onPressed: () => _confirmClearHistory(context, history),
-              icon: Icon(Icons.delete_sweep_outlined,
-                  color: AppTheme.textSub, size: 24),
+              icon: Icon(
+                Icons.delete_sweep_outlined,
+                color: AppTheme.textSub,
+                size: 24,
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -701,11 +718,13 @@ class _SearchPageState extends State<SearchPage> {
             spacing: 10,
             runSpacing: 10,
             children: history.items
-                .map((k) => _KeywordChip(
-                      label: k,
-                      onTap: () => _searchWith(k),
-                      onDelete: () => history.remove(k),
-                    ))
+                .map(
+                  (k) => _KeywordChip(
+                    label: k,
+                    onTap: () => _searchWith(k),
+                    onDelete: () => history.remove(k),
+                  ),
+                )
                 .toList(),
           ),
           const SizedBox(height: 24),
@@ -845,11 +864,7 @@ class _KeywordChip extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onDelete;
 
-  const _KeywordChip({
-    required this.label,
-    required this.onTap,
-    this.onDelete,
-  });
+  const _KeywordChip({required this.label, required this.onTap, this.onDelete});
 
   @override
   State<_KeywordChip> createState() => _KeywordChipState();
@@ -904,8 +919,11 @@ class _KeywordChipState extends State<_KeywordChip> {
                     width: 1.5,
                     child: Padding(
                       padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.close_rounded,
-                          size: 14, color: AppTheme.textHint),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: AppTheme.textHint,
+                      ),
                     ),
                   ),
                 ),
@@ -964,8 +982,7 @@ class _RankChipState extends State<_RankChip> {
                 : AppTheme.surfaceHigh,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color:
-                  top ? rankColor.withValues(alpha: 0.45) : AppTheme.divider,
+              color: top ? rankColor.withValues(alpha: 0.45) : AppTheme.divider,
               width: 0.8,
             ),
           ),
@@ -1011,11 +1028,7 @@ class _ErrorState extends StatelessWidget {
   final String message;
   final VoidCallback? onTap;
 
-  const _ErrorState({
-    required this.icon,
-    required this.message,
-    this.onTap,
-  });
+  const _ErrorState({required this.icon, required this.message, this.onTap});
 
   @override
   Widget build(BuildContext context) {

@@ -268,6 +268,9 @@ class BookPlayer extends ChangeNotifier {
   bool _loudnessComp = true;
   bool get loudnessComp => _loudnessComp;
 
+  /// 轻压缩器是否在 af 链中（仅增益 >100% 区段启用，进出区段时重建一次链）
+  bool _compressorInChain = false;
+
   Future<void> loadLoudnessComp() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -289,16 +292,23 @@ class BookPlayer extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 音频滤镜链：响度补偿(+3dB) → 限幅器。
-  /// alimiter 逐样本限幅 + 5ms 前视缓冲：信号低于阈值时纯直通零影响，
-  /// >100% 增益时峰值被平滑压住而不是削平，杜绝破音。CPU 开销可忽略。
+  /// 音频滤镜链：响度补偿(+3dB) → 轻压缩器(仅 >100% 增益时) → 限幅器。
+  /// acompressor 软拐点先把大峰值平滑压缓，alimiter 只做偶发兜底，
+  /// 瞬态保留度更好，高增益不发闷；≤100% 时无压缩器、限幅器纯直通，
+  /// 与原始音色完全一致。CPU 开销均为逐样本级别，车机无感。
   /// mpv 的 af 属性是整体替换语义，重设无残留。
   Future<void> _applyAudioFilters() async {
     try {
       final p = _player.platform;
       if (p is NativePlayer) {
         final comp = _loudnessComp ? 'volume=3dB,' : '';
-        await p.setProperty('af', '${comp}alimiter=limit=0.95:level=false');
+        final squeeze = _compressorInChain
+            ? 'acompressor=threshold=-10dB:ratio=2:attack=20:release=250:makeup=0,'
+            : '';
+        await p.setProperty(
+          'af',
+          '$comp${squeeze}alimiter=limit=0.95:level=false',
+        );
       }
     } catch (e) {
       debugPrint('[BookPlayer] apply audio filters failed: $e');
@@ -330,15 +340,31 @@ class BookPlayer extends ChangeNotifier {
 
   /// 应用当前音量：>100% 前先放开 mpv 的 volume-max 上限，
   /// 否则 setVolume 会被媒体引擎悄悄钳回 100%。
+  /// 高段走渐进增益曲线，并同步轻压缩器进/出滤镜链。
   Future<void> _applyVolume() async {
     try {
       if (_volumePct > 1.0) await _ensureVolumeMax();
+      // 增益超过 100% 才需要轻压缩器压峰，跨过阈值时重建 af 链
+      // （拖动滑杆期间不反复重建，只在进出 >100% 区段时切一次）
+      final wantSqueeze = _volumePct > 1.0;
+      if (wantSqueeze != _compressorInChain) {
+        _compressorInChain = wantSqueeze;
+        await _applyAudioFilters();
+      }
       // 闪避（降低音量播提示音）期间不动实际音量，恢复时按 _volumeBeforeDuck 还原
       if (_ducking) return;
-      await _player.setVolume(_volumePct * 100);
+      await _player.setVolume(_effectiveGainPct * 100);
     } catch (e) {
       debugPrint('[BookPlayer] apply volume failed: $e');
     }
+  }
+
+  /// 高段增益渐进曲线：>100% 后按 55% 斜率递增。
+  /// 120%→111%，150%→127.5%，200%→155%。峰值触顶频率大幅下降，
+  /// 限幅器从持续压顶变偶发兜底，消除高增益下的发闷感（音质修正）。
+  double get _effectiveGainPct {
+    if (_volumePct <= 1.0) return _volumePct;
+    return 1.0 + (_volumePct - 1.0) * 0.55;
   }
 
   /// 放开 mpv 音量上限（只做一次）
@@ -726,6 +752,8 @@ class BookPlayer extends ChangeNotifier {
       }
       ..onMusicInactive = _onMusicStreamLost
       ..onMusicActive = _onMusicStreamBack
+      ..onMicActive = _onMicBusy
+      ..onMicIdle = _onMicIdle
       ..start();
 
     // 熄屏（车机熄火休眠）：暂停并禁止后台自动续播，等用户重新打开应用
@@ -1043,6 +1071,39 @@ class BookPlayer extends ChangeNotifier {
     _pausedByAssistant = true;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
+  }
+
+  /// 原生探测：设备开麦（语音助手监听阶段）。
+  /// 助手监听用户说话时不切音乐流（日志实锤），isMusicActive 对监听阶段
+  /// 失明；开麦即暂停，唤醒立刻能听清指令。仅听书模式生效。
+  Future<void> _onMicBusy() async {
+    if (_focusMode != 'listen') return;
+    if (!_player.state.playing) return;
+    if (_pausedByCall) return;
+    LogCollector.instance.w('Player', '听书模式：检测到设备开麦（助手监听）→ 暂停');
+    _assistantResumeTimer?.cancel();
+    _pausedByAssistant = true;
+    await _restoreVolumeIfDucked();
+    await _pauseForInterruption();
+  }
+
+  /// 原生探测：闭麦且防抖 8s 无新录音（助手退出监听）。
+  /// 原生侧已完成 8s 防抖（覆盖助手说完话 5-8s 自动退出 + TTS 间隙），
+  /// Dart 侧再给 2s 缓冲后续播；与 musicActive 的 5s 续播共用计时器，
+  /// 后到的事件覆盖先到的调度，避免双重恢复。
+  Future<void> _onMicIdle() async {
+    if (_focusMode != 'listen') return;
+    if (!_pausedByInterruption) return;
+    if (_pausedByCall) {
+      LogCollector.instance.i('MusicWatch', '闭麦但来电中 → 等 callEnded');
+      return;
+    }
+    if (!_playAllowed) return;
+    LogCollector.instance.i('Player', '听书模式：助手退出监听（闭麦防抖完成），2s 后续播');
+    _assistantResumeTimer?.cancel();
+    _assistantResumeTimer = Timer(const Duration(seconds: 2), () {
+      unawaited(_resumeFromInterruption());
+    });
   }
 
   /// 轮询探测：音乐流恢复活跃（false→true）。

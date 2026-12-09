@@ -80,15 +80,19 @@ class CoverPalette {
       Color alt = main;
       Color third = main;
       if (others.isNotEmpty) {
-        alt = others.reduce((a, b) =>
-            HSLColor.fromColor(a).lightness >= HSLColor.fromColor(b).lightness
-                ? a
-                : b);
-        third = others.reduce((a, b) =>
-            HSLColor.fromColor(a).saturation <=
-                HSLColor.fromColor(b).saturation
-                ? a
-                : b);
+        alt = others.reduce(
+          (a, b) =>
+              HSLColor.fromColor(a).lightness >= HSLColor.fromColor(b).lightness
+              ? a
+              : b,
+        );
+        third = others.reduce(
+          (a, b) =>
+              HSLColor.fromColor(a).saturation <=
+                  HSLColor.fromColor(b).saturation
+              ? a
+              : b,
+        );
       }
       variants.add([main, alt, third]);
     }

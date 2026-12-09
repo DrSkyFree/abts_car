@@ -73,7 +73,9 @@ class BiliClient {
       final map = <String, String>{};
       for (final seg in cookie.split(';')) {
         final eq = seg.indexOf('=');
-        if (eq > 0) map[seg.substring(0, eq).trim()] = seg.substring(eq + 1).trim();
+        if (eq > 0) {
+          map[seg.substring(0, eq).trim()] = seg.substring(eq + 1).trim();
+        }
       }
       _jar.mergeFromMap(map);
     }
@@ -154,16 +156,20 @@ class BiliClient {
       final rnd = Random();
       final png = base64.encode([
         for (var i = 0; i < 32; i++) rnd.nextInt(256),
-        0, 0, 0, 0, 73, 69, 78, 68,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
         for (var i = 0; i < 4; i++) rnd.nextInt(256),
       ]);
       final payload = jsonEncode({
         '3064': 1,
         '39c8': '333.1387.fp.risk',
-        '3c43': {
-          'adca': 'Linux',
-          'bfe9': png.substring(png.length - 50),
-        },
+        '3c43': {'adca': 'Linux', 'bfe9': png.substring(png.length - 50)},
       });
       await post(BiliEndpoints.activateBuvid, data: {'payload': payload});
       debugPrint('[BiliClient] buvid activated: ${_jar.get('buvid3')}');
@@ -181,10 +187,13 @@ class BiliClient {
       url,
       options: Options(
         headers: {
-          'Referer': url.startsWith(BiliEndpoints.base) ? BiliEndpoints.home : url,
+          'Referer': url.startsWith(BiliEndpoints.base)
+              ? BiliEndpoints.home
+              : url,
           ...?headers,
         },
-        responseType: responseType ??
+        responseType:
+            responseType ??
             (url == BiliEndpoints.warmup
                 ? ResponseType.plain
                 : ResponseType.json),
@@ -287,7 +296,9 @@ class BiliClient {
         _jar.mergeFromHeaders(res.headers['set-cookie']);
       }
       final data = res.data;
-      if (data is Map && data['data'] is Map && data['data']['wbi_img'] is Map) {
+      if (data is Map &&
+          data['data'] is Map &&
+          data['data']['wbi_img'] is Map) {
         final wbi = data['data']['wbi_img'] as Map;
         final img = wbi['img_url'] as String?;
         final sub = wbi['sub_url'] as String?;
@@ -327,11 +338,13 @@ class BiliClient {
     }
     final fullUrl = q.isEmpty
         ? url
-        : Uri.parse(url).replace(
-            queryParameters: Map<String, String>.fromEntries(
-              q.entries.map((e) => MapEntry(e.key, '${e.value}')),
-            ),
-          ).toString();
+        : Uri.parse(url)
+              .replace(
+                queryParameters: Map<String, String>.fromEntries(
+                  q.entries.map((e) => MapEntry(e.key, '${e.value}')),
+                ),
+              )
+              .toString();
 
     try {
       Response<dynamic> res = await _exec(
@@ -341,7 +354,9 @@ class BiliClient {
       // 风控退避重试：HTTP 412/403 与 body code -412/-352 一视同仁，
       // 首次命中时补齐 buvid 并重新预热，海外 IP 尤其需要这一步。
       for (var i = 0; _isRiskResponse(res) && i < _backoff.length; i++) {
-        debugPrint('[BiliClient] risk hit, backoff ${_backoff[i]}ms (try ${i + 1})');
+        debugPrint(
+          '[BiliClient] risk hit, backoff ${_backoff[i]}ms (try ${i + 1})',
+        );
         await Future<void>.delayed(Duration(milliseconds: _backoff[i]));
         if (i == 0) await _mitigateRisk();
         res = await _exec(
@@ -411,15 +426,17 @@ class BiliClient {
       debugPrint('[BiliClient] POST risk hit, backoff ${_backoff[i]}ms');
       await Future<void>.delayed(Duration(milliseconds: _backoff[i]));
       try {
-        resp = _normalize(await _dio.post<dynamic>(
-          url,
-          data: jsonBody ? jsonEncode(data ?? const {}) : data,
-          options: Options(
-            headers: {'Referer': BiliEndpoints.home, ...?headers},
-            contentType: jsonBody ? Headers.jsonContentType : null,
-            validateStatus: (_) => true,
+        resp = _normalize(
+          await _dio.post<dynamic>(
+            url,
+            data: jsonBody ? jsonEncode(data ?? const {}) : data,
+            options: Options(
+              headers: {'Referer': BiliEndpoints.home, ...?headers},
+              contentType: jsonBody ? Headers.jsonContentType : null,
+              validateStatus: (_) => true,
+            ),
           ),
-        ));
+        );
       } catch (e) {
         lastErr = e;
       }
@@ -465,10 +482,12 @@ class BiliClient {
       return sb.toString();
     }
 
-    final uuid = '${hex(8)}-${hex(4)}-4${hex(3)}-'
+    final uuid =
+        '${hex(8)}-${hex(4)}-4${hex(3)}-'
         '${(8 + rnd.nextInt(4)).toRadixString(16)}${hex(3)}-${hex(12)}';
     final suffix = rnd.nextInt(100000).toString().padLeft(5, '0');
-    return '${uuid.toUpperCase()}$suffix' 'infoc';
+    return '${uuid.toUpperCase()}$suffix'
+        'infoc';
   }
 
   CookieJar get jar => _jar;

@@ -45,7 +45,9 @@ class SleepTimerPage extends StatelessWidget {
                       child: Text(
                         '距自动暂停还剩 ${_remainingText(player.sleepRemaining)}',
                         style: TextStyle(
-                            fontSize: 13, color: AppTheme.textMain),
+                          fontSize: 13,
+                          color: AppTheme.textMain,
+                        ),
                       ),
                     ),
                   ],
@@ -54,19 +56,24 @@ class SleepTimerPage extends StatelessWidget {
             ),
           for (final (d, label) in _options)
             ListTile(
-              title: Text(label,
-                  style: TextStyle(fontSize: 14, color: AppTheme.textMain)),
+              title: Text(
+                label,
+                style: TextStyle(fontSize: 14, color: AppTheme.textMain),
+              ),
               trailing: d == Duration.zero
                   ? (player.sleepRemaining <= Duration.zero
-                      ? Icon(Icons.check, color: AppTheme.accent)
-                      : null)
+                        ? Icon(Icons.check, color: AppTheme.accent)
+                        : null)
                   : (player.sleepRemaining > Duration.zero &&
-                          player.sleepRemaining <=
-                              d + const Duration(minutes: 1) &&
-                          player.sleepRemaining > d - const Duration(minutes: 1))
-                      ? Icon(Icons.check, color: AppTheme.accent)
-                      : Icon(Icons.bedtime_outlined,
-                          size: 20, color: AppTheme.textSub),
+                        player.sleepRemaining <=
+                            d + const Duration(minutes: 1) &&
+                        player.sleepRemaining > d - const Duration(minutes: 1))
+                  ? Icon(Icons.check, color: AppTheme.accent)
+                  : Icon(
+                      Icons.bedtime_outlined,
+                      size: 20,
+                      color: AppTheme.textSub,
+                    ),
               onTap: () {
                 final messenger = ScaffoldMessenger.of(context);
                 if (!player.loaded) {
@@ -92,22 +99,35 @@ class SleepTimerPage extends StatelessWidget {
           SwitchListTile(
             value: player.stopAtChapterEnd,
             onChanged: (v) => player.setStopAtChapterEnd(v),
-            title: Text('播完本集自动暂停',
-                style: TextStyle(fontSize: 14, color: AppTheme.textMain)),
-            subtitle: Text('本集播完即停，不自动播放下一集',
-                style: TextStyle(fontSize: 12, color: AppTheme.textSub)),
+            title: Text(
+              '播完本集自动暂停',
+              style: TextStyle(fontSize: 14, color: AppTheme.textMain),
+            ),
+            subtitle: Text(
+              '本集播完即停，不自动播放下一集',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSub),
+            ),
             activeThumbColor: AppTheme.accent,
           ),
           const Divider(height: 1),
           ListTile(
-            leading: Icon(Icons.edit_calendar_rounded,
-                size: 20, color: AppTheme.accent),
-            title: Text('自定义时长',
-                style: TextStyle(fontSize: 14, color: AppTheme.textMain)),
-            subtitle: Text('按分钟设置，1 ~ 720 分钟',
-                style: TextStyle(fontSize: 12, color: AppTheme.textSub)),
-            trailing: Icon(Icons.chevron_right_rounded,
-                color: AppTheme.textHint),
+            leading: Icon(
+              Icons.edit_calendar_rounded,
+              size: 20,
+              color: AppTheme.accent,
+            ),
+            title: Text(
+              '自定义时长',
+              style: TextStyle(fontSize: 14, color: AppTheme.textMain),
+            ),
+            subtitle: Text(
+              '按分钟设置，1 ~ 720 分钟',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSub),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              color: AppTheme.textHint,
+            ),
             onTap: () => _pickCustom(context, player),
           ),
         ],
@@ -117,9 +137,9 @@ class SleepTimerPage extends StatelessWidget {
 
   Future<void> _pickCustom(BuildContext context, BookPlayer player) async {
     if (!player.loaded) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('先开始听一本书再设定吧')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('先开始听一本书再设定吧')));
       return;
     }
     final controller = TextEditingController(
@@ -131,8 +151,10 @@ class SleepTimerPage extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
-        title: Text('自定义睡眠定时',
-            style: TextStyle(color: AppTheme.textMain, fontSize: 17)),
+        title: Text(
+          '自定义睡眠定时',
+          style: TextStyle(color: AppTheme.textMain, fontSize: 17),
+        ),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -168,16 +190,16 @@ class SleepTimerPage extends StatelessWidget {
     if (minutes == null) return;
     if (minutes <= 0 || minutes > 720) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入 1 ~ 720 之间的分钟数')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请输入 1 ~ 720 之间的分钟数')));
       return;
     }
     player.setSleepTimer(Duration(minutes: minutes));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$minutes 分钟后自动暂停收听')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$minutes 分钟后自动暂停收听')));
   }
 
   static String _remainingText(Duration r) {

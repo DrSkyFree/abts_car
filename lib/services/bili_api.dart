@@ -34,30 +34,75 @@ class BiliApi {
 
   /// 听书特征词：命中即视为有声内容
   static const _audioHints = <String>[
-    '有声小说', '有声书', '有声剧', '有声读物', '有声', '听书', '评书', '相声',
-    '广播剧', '演播', '朗读', '诵读', '长书', '连播', '说书', '单口', '播讲',
-    '多人剧', '小说剧',
+    '有声小说',
+    '有声书',
+    '有声剧',
+    '有声读物',
+    '有声',
+    '听书',
+    '评书',
+    '相声',
+    '广播剧',
+    '演播',
+    '朗读',
+    '诵读',
+    '长书',
+    '连播',
+    '说书',
+    '单口',
+    '播讲',
+    '多人剧',
+    '小说剧',
   ];
 
   /// 明显不是听书内容的特征词（漫推/解说/鬼畜等）
   static const _noiseHints = <String>[
-    '一口气看完', '漫推', '漫画', '解说', '讲解', '解读', '动画', '鬼畜', '混剪',
-    '沙雕', '速看', 'reaction', '预告', '游戏实况', '配音秀',
+    '一口气看完',
+    '漫推',
+    '漫画',
+    '解说',
+    '讲解',
+    '解读',
+    '动画',
+    '鬼畜',
+    '混剪',
+    '沙雕',
+    '速看',
+    'reaction',
+    '预告',
+    '游戏实况',
+    '配音秀',
   ];
 
   /// 播客/电台类特征词：近两年 B 站有不少播客、访谈类长音频，
   /// 标题命中且时长足够时同样按「可收听内容」放行（仅新增接受路径，
   /// 不改变原有听书书籍的判定规则）。
   static const _podcastHints = <String>[
-    '播客', '电台', '对谈', '访谈', '脱口秀', '圆桌', '茶话会',
+    '播客',
+    '电台',
+    '对谈',
+    '访谈',
+    '脱口秀',
+    '圆桌',
+    '茶话会',
   ];
 
   static bool _hasAudioHint(String s) => _audioHints.any(s.contains);
 
   /// 题材词：搜索词本身是这些题材时，长内容按听书放行（如「评书 单田芳」）
   static const _genreHints = <String>[
-    '评书', '相声', '广播剧', '听书', '演播', '朗读', '诵读', '长书', '连播',
-    '说书', '单口', '播讲',
+    '评书',
+    '相声',
+    '广播剧',
+    '听书',
+    '演播',
+    '朗读',
+    '诵读',
+    '长书',
+    '连播',
+    '说书',
+    '单口',
+    '播讲',
   ];
 
   /// B 站「动态漫.广播剧」分区（听书内容主分区）
@@ -97,8 +142,10 @@ class BiliApi {
     int pageSize = 20,
     String? order,
     Function(int total)? onFirstPage,
+
     /// 结果条数回调（未经听书过滤的原始条数），用于判断是否还有下一页
     Function(int rawCount)? onRawCount,
+
     /// 关闭听书过滤（UP 主场景：已按 mid 精确过滤，不需要再按题材筛）
     bool applyAudioFilter = true,
   }) async {
@@ -120,7 +167,8 @@ class BiliApi {
           useWbi: true,
           headers: {
             'origin': BiliEndpoints.searchHome,
-            'referer': '${BiliEndpoints.searchHome}/video'
+            'referer':
+                '${BiliEndpoints.searchHome}/video'
                 '?keyword=${Uri.encodeComponent(keyword)}',
           },
         );
@@ -230,10 +278,7 @@ class BiliApi {
 
   /// 书籍详情（含分P章节）
   Future<Book> detail(String bvid) async {
-    final res = await _client.get(
-      BiliEndpoints.view,
-      query: {'bvid': bvid},
-    );
+    final res = await _client.get(BiliEndpoints.view, query: {'bvid': bvid});
     final data = res.data as Map;
     if (data['data'] is! Map) {
       throw BiliApiException(-404, '视频不存在或已被删除');
@@ -281,8 +326,9 @@ class BiliApi {
           useWbi: true,
         );
         final data = res.data as Map;
-        final audio =
-            BookAudio.fromMap((data['data'] as Map).cast<String, dynamic>());
+        final audio = BookAudio.fromMap(
+          (data['data'] as Map).cast<String, dynamic>(),
+        );
         if (_hasPlayableUrl(audio)) return audio;
         last = BiliApiException(-1, '未返回可用音频地址');
       } on BiliApiException catch (e) {
@@ -325,7 +371,8 @@ class BiliApi {
       useWbi: true,
       headers: {
         'origin': BiliEndpoints.searchHome,
-        'referer': '${BiliEndpoints.searchHome}/upuser?keyword='
+        'referer':
+            '${BiliEndpoints.searchHome}/upuser?keyword='
             '${Uri.encodeComponent(kw)}',
       },
     );
@@ -369,8 +416,11 @@ class BiliApi {
 
     // 空间投稿（登录后才稳）
     try {
-      final bySpace =
-          await _upWorksFromSpace(up, page: page, pageSize: pageSize);
+      final bySpace = await _upWorksFromSpace(
+        up,
+        page: page,
+        pageSize: pageSize,
+      );
       if (bySpace.isNotEmpty) {
         return (books: bySpace, hasMore: bySpace.length >= pageSize);
       }
@@ -390,9 +440,11 @@ class BiliApi {
       if (mine.isNotEmpty) {
         return (
           books: mine
-              .map((b) => b.author.isEmpty
-                  ? Book.fromJson({...b.toJson(), 'author': up.name})
-                  : b)
+              .map(
+                (b) => b.author.isEmpty
+                    ? Book.fromJson({...b.toJson(), 'author': up.name})
+                    : b,
+              )
               .toList(),
           hasMore: mine.length >= pageSize,
         );
@@ -409,8 +461,11 @@ class BiliApi {
   /// 合集取数：第 1 页返回「各合集预览 + 首个合集前几页」，之后顺着合集继续翻。
   /// hasMore 由游标真实状态决定，不由返回条数推断 —— 否则撞到请求预算上限时
   /// 会被误判成「没有更多」，后面的视频再也刷不出来。
-  Future<({List<Book> books, bool hasMore})> _upFromCollections(UpUser up,
-      {required int page, required int pageSize}) async {
+  Future<({List<Book> books, bool hasMore})> _upFromCollections(
+    UpUser up, {
+    required int page,
+    required int pageSize,
+  }) async {
     var cursor = _upCursors[up.mid];
     // 第 1 页重新初始化，保证「刷新」拿到的确实是从头开始
     if (cursor == null || page == 1) {
@@ -433,9 +488,11 @@ class BiliApi {
     }
 
     // 再按合集顺序补齐到 pageSize（每次最多 4 个请求，克制风控）
-    for (var guard = 0;
-        out.length < pageSize && guard < 4 && !cursor.exhausted;
-        guard++) {
+    for (
+      var guard = 0;
+      out.length < pageSize && guard < 4 && !cursor.exhausted;
+      guard++
+    ) {
       final season = cursor.currentSeason;
       final res = await _client.get(
         BiliEndpoints.upCollectionArchives,

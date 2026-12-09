@@ -55,6 +55,17 @@ int bookGridColumns(BuildContext context, {double? availableHeight}) {
   return cols.clamp(3, 10);
 }
 
+/// 封面相关间距的自适应系数：随封面尺寸系数等比缩放（0.7~1.6 倍）。
+/// 封面放大间距同步放大保证呼吸感，封面缩小也相应收紧。
+double coverGapFactor() =>
+    DisplaySettings.instance.coverScale.clamp(0.7, 1.6).toDouble();
+
+/// 网格轴间距（列间）：默认基准 12dp
+double bookGridCrossSpacing() => 12.0 * coverGapFactor();
+
+/// 网格主间距（行间）：各页基准略有差异（书架/收藏 16、发现 14）
+double bookGridMainSpacing({double base = 16.0}) => base * coverGapFactor();
+
 /// 网格卡片：封面 + 书名 + 作者（书架/发现页通用）
 ///
 /// 旋钮/方向键聚焦时描一圈品牌色外框，车机上能看清当前选中项。
@@ -113,7 +124,8 @@ class _BookGridItemState extends State<BookGridItem> {
                 ],
               ),
             ),
-            const SizedBox(height: 8),
+            // 封面-文字、标题-作者间距随封面尺寸系数自适应（8~12 / 4~6）
+            SizedBox(height: (8.0 * coverGapFactor()).clamp(8.0, 12.0)),
             Text(
               book.cleanTitle,
               maxLines: 2,
@@ -134,7 +146,7 @@ class _BookGridItemState extends State<BookGridItem> {
                 ],
               ),
             ),
-            const SizedBox(height: 4),
+            SizedBox(height: (8.0 * coverGapFactor()).clamp(8.0, 12.0)),
             Text(
               book.author,
               maxLines: 1,

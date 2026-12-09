@@ -100,32 +100,32 @@ class CacheEntry {
   }
 
   Map<String, dynamic> toJson() => {
-        'bvid': bvid,
-        'cid': cid,
-        'bookTitle': bookTitle,
-        'chapterTitle': chapterTitle,
-        'cover': cover,
-        'durationSec': durationSec,
-        'sizeBytes': sizeBytes,
-        'cachedAt': cachedAt,
-        'page': page,
-        'part': part,
-        'order': order,
-      };
+    'bvid': bvid,
+    'cid': cid,
+    'bookTitle': bookTitle,
+    'chapterTitle': chapterTitle,
+    'cover': cover,
+    'durationSec': durationSec,
+    'sizeBytes': sizeBytes,
+    'cachedAt': cachedAt,
+    'page': page,
+    'part': part,
+    'order': order,
+  };
 
   factory CacheEntry.fromJson(Map<String, dynamic> m) => CacheEntry(
-        bvid: m['bvid'] as String? ?? '',
-        cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
-        bookTitle: m['bookTitle'] as String? ?? '',
-        chapterTitle: m['chapterTitle'] as String? ?? '',
-        cover: m['cover'] as String? ?? '',
-        durationSec: int.tryParse('${m['durationSec'] ?? 0}') ?? 0,
-        sizeBytes: int.tryParse('${m['sizeBytes'] ?? 0}') ?? 0,
-        cachedAt: int.tryParse('${m['cachedAt'] ?? 0}') ?? 0,
-        page: int.tryParse('${m['page'] ?? 0}') ?? 0,
-        part: m['part'] as String? ?? '',
-        order: int.tryParse('${m['order'] ?? 0}') ?? 0,
-      );
+    bvid: m['bvid'] as String? ?? '',
+    cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
+    bookTitle: m['bookTitle'] as String? ?? '',
+    chapterTitle: m['chapterTitle'] as String? ?? '',
+    cover: m['cover'] as String? ?? '',
+    durationSec: int.tryParse('${m['durationSec'] ?? 0}') ?? 0,
+    sizeBytes: int.tryParse('${m['sizeBytes'] ?? 0}') ?? 0,
+    cachedAt: int.tryParse('${m['cachedAt'] ?? 0}') ?? 0,
+    page: int.tryParse('${m['page'] ?? 0}') ?? 0,
+    part: m['part'] as String? ?? '',
+    order: int.tryParse('${m['order'] ?? 0}') ?? 0,
+  );
 }
 
 /// 队列中的一项下载任务
@@ -153,28 +153,28 @@ class _QueueItem {
   });
 
   Map<String, dynamic> toJson() => {
-        'bvid': bvid,
-        'bookTitle': bookTitle,
-        'cover': cover,
-        'cid': cid,
-        'chapterTitle': chapterTitle,
-        'durationSec': durationSec,
-        'page': page,
-        'part': part,
-        'order': order,
-      };
+    'bvid': bvid,
+    'bookTitle': bookTitle,
+    'cover': cover,
+    'cid': cid,
+    'chapterTitle': chapterTitle,
+    'durationSec': durationSec,
+    'page': page,
+    'part': part,
+    'order': order,
+  };
 
   factory _QueueItem.fromJson(Map<String, dynamic> m) => _QueueItem(
-        bvid: m['bvid'] as String? ?? '',
-        bookTitle: m['bookTitle'] as String? ?? '',
-        cover: m['cover'] as String? ?? '',
-        cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
-        chapterTitle: m['chapterTitle'] as String? ?? '',
-        durationSec: int.tryParse('${m['durationSec'] ?? 0}') ?? 0,
-        page: int.tryParse('${m['page'] ?? 0}') ?? 0,
-        part: m['part'] as String? ?? '',
-        order: int.tryParse('${m['order'] ?? 0}') ?? 0,
-      );
+    bvid: m['bvid'] as String? ?? '',
+    bookTitle: m['bookTitle'] as String? ?? '',
+    cover: m['cover'] as String? ?? '',
+    cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
+    chapterTitle: m['chapterTitle'] as String? ?? '',
+    durationSec: int.tryParse('${m['durationSec'] ?? 0}') ?? 0,
+    page: int.tryParse('${m['page'] ?? 0}') ?? 0,
+    part: m['part'] as String? ?? '',
+    order: int.tryParse('${m['order'] ?? 0}') ?? 0,
+  );
 }
 
 /// 下载中的任务状态
@@ -237,28 +237,28 @@ class CacheFailure {
   });
 
   Map<String, dynamic> toJson() => {
-        'bvid': bvid,
-        'cid': cid,
-        'bookTitle': bookTitle,
-        'chapterTitle': chapterTitle,
-        'reason': reason,
-        'at': at,
-        'page': page,
-        'part': part,
-        'order': order,
-      };
+    'bvid': bvid,
+    'cid': cid,
+    'bookTitle': bookTitle,
+    'chapterTitle': chapterTitle,
+    'reason': reason,
+    'at': at,
+    'page': page,
+    'part': part,
+    'order': order,
+  };
 
   factory CacheFailure.fromJson(Map<String, dynamic> m) => CacheFailure(
-        bvid: m['bvid'] as String? ?? '',
-        cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
-        bookTitle: m['bookTitle'] as String? ?? '',
-        chapterTitle: m['chapterTitle'] as String? ?? '',
-        reason: m['reason'] as String? ?? '缓存失败',
-        at: int.tryParse('${m['at'] ?? 0}') ?? 0,
-        page: int.tryParse('${m['page'] ?? 0}') ?? 0,
-        part: m['part'] as String? ?? '',
-        order: int.tryParse('${m['order'] ?? 0}') ?? 0,
-      );
+    bvid: m['bvid'] as String? ?? '',
+    cid: int.tryParse('${m['cid'] ?? 0}') ?? 0,
+    bookTitle: m['bookTitle'] as String? ?? '',
+    chapterTitle: m['chapterTitle'] as String? ?? '',
+    reason: m['reason'] as String? ?? '缓存失败',
+    at: int.tryParse('${m['at'] ?? 0}') ?? 0,
+    page: int.tryParse('${m['page'] ?? 0}') ?? 0,
+    part: m['part'] as String? ?? '',
+    order: int.tryParse('${m['order'] ?? 0}') ?? 0,
+  );
 }
 
 /// 缓存相关的一条事件记录
@@ -273,9 +273,9 @@ class CacheEvent {
   Map<String, dynamic> toJson() => {'at': at, 'text': text};
 
   factory CacheEvent.fromJson(Map<String, dynamic> m) => CacheEvent(
-        int.tryParse('${m['at'] ?? 0}') ?? 0,
-        m['text'] as String? ?? '',
-      );
+    int.tryParse('${m['at'] ?? 0}') ?? 0,
+    m['text'] as String? ?? '',
+  );
 }
 
 /// 离线缓存：下载音频到应用私有目录 + 元数据持久化
@@ -334,8 +334,7 @@ class CacheStore extends ChangeNotifier {
 
   /// 记一条事件；只记关键动作，不记下载进度，避免刷屏和频繁写盘
   void logEvent(String text) {
-    _events.insert(0, CacheEvent(
-        DateTime.now().millisecondsSinceEpoch, text));
+    _events.insert(0, CacheEvent(DateTime.now().millisecondsSinceEpoch, text));
     if (_events.length > 60) _events.removeLast();
     unawaited(_persistEvents());
   }
@@ -363,7 +362,11 @@ class CacheStore extends ChangeNotifier {
       final arr = jsonDecode(raw) as List;
       _events
         ..clear()
-        ..addAll(arr.map((e) => CacheEvent.fromJson((e as Map).cast<String, dynamic>())));
+        ..addAll(
+          arr.map(
+            (e) => CacheEvent.fromJson((e as Map).cast<String, dynamic>()),
+          ),
+        );
     } catch (_) {}
   }
 
@@ -449,6 +452,7 @@ class CacheStore extends ChangeNotifier {
 
   /// 两集之间至少间隔这么久，连续取 playurl 容易被风控
   static const _itemGap = Duration(milliseconds: 1500);
+
   /// 解析地址失败后的重试次数
   static const _urlAttempts = 2;
 
@@ -480,8 +484,17 @@ class CacheStore extends ChangeNotifier {
     required String bvid,
     required String bookTitle,
     required String cover,
-    required List<({int cid, String chapterTitle, int durationSec, int page, String part, int order})>
-        items,
+    required List<
+      ({
+        int cid,
+        String chapterTitle,
+        int durationSec,
+        int page,
+        String part,
+        int order,
+      })
+    >
+    items,
     required Future<String?> Function(String bvid, int cid) resolveUrl,
     required Map<String, String> headers,
   }) async {
@@ -494,22 +507,20 @@ class CacheStore extends ChangeNotifier {
       final key = '$bvid-${it.cid}';
       if (_tasks.containsKey(key)) continue;
       if (_queue.any((e) => e.bvid == bvid && e.cid == it.cid)) continue;
-      _tasks[key] = CacheTask(
-        bvid: bvid,
-        cid: it.cid,
-        title: it.chapterTitle,
+      _tasks[key] = CacheTask(bvid: bvid, cid: it.cid, title: it.chapterTitle);
+      _queue.add(
+        _QueueItem(
+          bvid: bvid,
+          bookTitle: bookTitle,
+          cover: cover,
+          cid: it.cid,
+          chapterTitle: it.chapterTitle,
+          durationSec: it.durationSec,
+          page: it.page,
+          part: it.part,
+          order: it.order,
+        ),
       );
-      _queue.add(_QueueItem(
-        bvid: bvid,
-        bookTitle: bookTitle,
-        cover: cover,
-        cid: it.cid,
-        chapterTitle: it.chapterTitle,
-        durationSec: it.durationSec,
-        page: it.page,
-        part: it.part,
-        order: it.order,
-      ));
       added++;
     }
     if (added == 0) return;
@@ -517,7 +528,8 @@ class CacheStore extends ChangeNotifier {
     _batchTotal += added;
     // 同批次重试时清掉这些集的失败记录
     _failures.removeWhere(
-        (f) => f.bvid == bvid && items.any((i) => i.cid == f.cid));
+      (f) => f.bvid == bvid && items.any((i) => i.cid == f.cid),
+    );
     await _persistPending();
     notifyListeners();
     unawaited(_drain());
@@ -529,18 +541,30 @@ class CacheStore extends ChangeNotifier {
     required Map<String, String> headers,
   }) async {
     if (_failures.isEmpty) return;
-    final grouped = <String,
-        List<({int cid, String chapterTitle, int durationSec, int page, String part, int order})>>{};
+    final grouped =
+        <
+          String,
+          List<
+            ({
+              int cid,
+              String chapterTitle,
+              int durationSec,
+              int page,
+              String part,
+              int order,
+            })
+          >
+        >{};
     final titles = <String, String>{};
     for (final f in _failures) {
       grouped.putIfAbsent(f.bvid, () => []).add((
-            cid: f.cid,
-            chapterTitle: f.chapterTitle,
-            durationSec: 0,
-            page: f.page,
-            part: f.part,
-            order: f.order,
-          ));
+        cid: f.cid,
+        chapterTitle: f.chapterTitle,
+        durationSec: 0,
+        page: f.page,
+        part: f.part,
+        order: f.order,
+      ));
       titles[f.bvid] = f.bookTitle;
     }
     _failures.clear();
@@ -687,10 +711,7 @@ class CacheStore extends ChangeNotifier {
 
         if (url == null) {
           debugPrint('[CacheStore] 获取下载地址失败 ${item.bvid}/${item.cid}');
-          _recordFailure(
-            item,
-            '网络繁忙，未能获取下载地址，请重试',
-          );
+          _recordFailure(item, '网络繁忙，未能获取下载地址，请重试');
           _tasks.remove(key);
           _active = null;
           notifyListeners();
@@ -733,8 +754,10 @@ class CacheStore extends ChangeNotifier {
             if (_batchTotal > 0) _batchTotal--;
           }
         } else if (!ok) {
-          debugPrint('[CacheStore] 下载未完成 ${item.bvid}/${item.cid}: '
-              '${task.error}');
+          debugPrint(
+            '[CacheStore] 下载未完成 ${item.bvid}/${item.cid}: '
+            '${task.error}',
+          );
           _recordFailure(item, task.error ?? '缓存失败，请重试');
           _tasks.remove(key);
         } else {
@@ -772,24 +795,26 @@ class CacheStore extends ChangeNotifier {
   }
 
   void _recordFailure(_QueueItem item, String reason) {
-    _failures.removeWhere(
-        (f) => f.bvid == item.bvid && f.cid == item.cid);
-    _failures.add(CacheFailure(
-      bvid: item.bvid,
-      cid: item.cid,
-      bookTitle: item.bookTitle,
-      chapterTitle: item.chapterTitle,
-      reason: reason,
-      at: DateTime.now().millisecondsSinceEpoch,
-      page: item.page,
-      part: item.part,
-      order: item.order,
-    ));
+    _failures.removeWhere((f) => f.bvid == item.bvid && f.cid == item.cid);
+    _failures.add(
+      CacheFailure(
+        bvid: item.bvid,
+        cid: item.cid,
+        bookTitle: item.bookTitle,
+        chapterTitle: item.chapterTitle,
+        reason: reason,
+        at: DateTime.now().millisecondsSinceEpoch,
+        page: item.page,
+        part: item.part,
+        order: item.order,
+      ),
+    );
     _batchFailed++;
   }
 
   /// 队列进度变化回调（用于刷新通知栏）
   void Function()? onProgressChanged;
+
   /// 队列全部结束回调
   void Function()? onQueueFinished;
 
@@ -828,7 +853,8 @@ class CacheStore extends ChangeNotifier {
         d = Directory('${base.path}/audio_cache');
       } catch (_) {
         // 内部目录拿不到时退回外部私有目录
-        final base = await getExternalStorageDirectory() ??
+        final base =
+            await getExternalStorageDirectory() ??
             await getApplicationDocumentsDirectory();
         d = Directory('${base.path}/audio_cache');
       }
@@ -908,8 +934,10 @@ class CacheStore extends ChangeNotifier {
       _dir = null;
       _usingFallbackDir = false;
       await prefs.setString(_locationKey, _location);
-      logEvent('缓存位置切换失败：${report.failed.length} 个文件未迁移成功，已还原'
-          '${back.failed.isNotEmpty ? '（${back.failed.length} 个还原失败）' : ''}');
+      logEvent(
+        '缓存位置切换失败：${report.failed.length} 个文件未迁移成功，已还原'
+        '${back.failed.isNotEmpty ? '（${back.failed.length} 个还原失败）' : ''}',
+      );
       notifyListeners();
       return '迁移失败（${report.failed.length} 个文件），已保留在原来的位置';
     }
@@ -920,15 +948,20 @@ class CacheStore extends ChangeNotifier {
       } catch (_) {}
     }
     await prefs.setString(_locationKey, _location);
-    logEvent('缓存位置已切换为 ${_location == 'external' ? '外部存储' : '内部存储'}'
-        '（迁移 ${report.moved.length} 个文件）');
+    logEvent(
+      '缓存位置已切换为 ${_location == 'external' ? '外部存储' : '内部存储'}'
+      '（迁移 ${report.moved.length} 个文件）',
+    );
     notifyListeners();
     return null;
   }
 
   /// 把一组文件从 [from] 复制到 [to]（校验大小一致后删源）；返回成功/失败名单
   Future<({List<String> moved, List<String> failed})> _moveFiles(
-      List<String> names, Directory from, Directory to) async {
+    List<String> names,
+    Directory from,
+    Directory to,
+  ) async {
     final moved = <String>[];
     final failed = <String>[];
     for (final name in names) {
@@ -981,10 +1014,9 @@ class CacheStore extends ChangeNotifier {
       try {
         path = (await audioDir()).path;
       } catch (_) {}
-      final v = await const MethodChannel('abts/storage').invokeMethod<int>(
-        'freeBytes',
-        path == null ? null : {'path': path},
-      );
+      final v = await const MethodChannel(
+        'abts/storage',
+      ).invokeMethod<int>('freeBytes', path == null ? null : {'path': path});
       return v ?? -1;
     } catch (_) {
       return -1;
@@ -1004,8 +1036,11 @@ class CacheStore extends ChangeNotifier {
         final arr = jsonDecode(raw) as List;
         _entries
           ..clear()
-          ..addAll(arr.map(
-              (e) => CacheEntry.fromJson((e as Map).cast<String, dynamic>())));
+          ..addAll(
+            arr.map(
+              (e) => CacheEntry.fromJson((e as Map).cast<String, dynamic>()),
+            ),
+          );
       } catch (_) {}
     }
     // 读取上次没下完的队列，等 main 注入 resolver 后自动续传
@@ -1013,8 +1048,11 @@ class CacheStore extends ChangeNotifier {
     if (rawPending != null) {
       try {
         final arr = jsonDecode(rawPending) as List;
-        _pendingOnDisk.addAll(arr.map(
-            (e) => _QueueItem.fromJson((e as Map).cast<String, dynamic>())));
+        _pendingOnDisk.addAll(
+          arr.map(
+            (e) => _QueueItem.fromJson((e as Map).cast<String, dynamic>()),
+          ),
+        );
       } catch (_) {}
     }
     // 清理磁盘上已被删掉的孤儿文件 + 校验索引与文件一致（内部会先做到期清理）
@@ -1051,8 +1089,11 @@ class CacheStore extends ChangeNotifier {
       if (it.bvid.isEmpty || it.cid == 0) continue;
       if (isCached(it.bvid, it.cid)) continue;
       if (_queue.any((e) => e.bvid == it.bvid && e.cid == it.cid)) continue;
-      _tasks['${it.bvid}-${it.cid}'] =
-          CacheTask(bvid: it.bvid, cid: it.cid, title: it.chapterTitle);
+      _tasks['${it.bvid}-${it.cid}'] = CacheTask(
+        bvid: it.bvid,
+        cid: it.cid,
+        title: it.chapterTitle,
+      );
       _queue.add(it);
       added++;
     }
@@ -1075,14 +1116,16 @@ class CacheStore extends ChangeNotifier {
       for (final t in _tasks.values) {
         if (t.done || t.failed) continue;
         if (all.any((e) => e.bvid == t.bvid && e.cid == t.cid)) continue;
-        all.add(_QueueItem(
-          bvid: t.bvid,
-          bookTitle: _active?.bvid == t.bvid ? _active?.bookTitle ?? '' : '',
-          cover: _active?.bvid == t.bvid ? _active?.cover ?? '' : '',
-          cid: t.cid,
-          chapterTitle: t.title,
-          durationSec: _active?.cid == t.cid ? _active?.durationSec ?? 0 : 0,
-        ));
+        all.add(
+          _QueueItem(
+            bvid: t.bvid,
+            bookTitle: _active?.bvid == t.bvid ? _active?.bookTitle ?? '' : '',
+            cover: _active?.bvid == t.bvid ? _active?.cover ?? '' : '',
+            cid: t.cid,
+            chapterTitle: t.title,
+            durationSec: _active?.cid == t.cid ? _active?.durationSec ?? 0 : 0,
+          ),
+        );
       }
       if (all.isEmpty) {
         await prefs.remove(_pendingKey);
@@ -1308,8 +1351,17 @@ class CacheStore extends ChangeNotifier {
   /// 缓存里出现过的所有书籍（离线时给发现页/书架页兜底）
   ///
   /// 按最近缓存时间倒序，并带出该书已缓存的集数。
-  List<({String bvid, String title, String cover, int count, int bytes, int cachedAt})>
-      cachedBooks() {
+  List<
+    ({
+      String bvid,
+      String title,
+      String cover,
+      int count,
+      int bytes,
+      int cachedAt,
+    })
+  >
+  cachedBooks() {
     final g = <String, List<CacheEntry>>{};
     for (final e in _entries) {
       g.putIfAbsent(e.bvid, () => []).add(e);
@@ -1353,14 +1405,19 @@ class CacheStore extends ChangeNotifier {
     required String cover,
     required int durationSec,
     required Map<String, String> headers,
+
     /// 分P序号，用于缓存页按作品原顺序展示
     int page = 0,
+
     /// 章节标题（不含「第 N 章 · 」前缀），离线重建章节列表时要用
     String part = '',
+
     /// 在章节列表中的原始下标，用于缓存页排序
     int order = 0,
+
     /// 预计大小（字节），用于下载前的空间检查
     int? expectBytes,
+
     /// 下载进度回调（0~1）
     void Function(double progress)? onProgress,
   }) async {
@@ -1370,8 +1427,10 @@ class CacheStore extends ChangeNotifier {
     if (expectBytes != null && expectBytes > 0) {
       final free = await freeSpace();
       if (free >= 0 && free < expectBytes * 1.2) {
-        debugPrint('[CacheStore] 空间不足：需要约 ${expectBytes ~/ 1024 ~/ 1024}MB，'
-            '可用 ${free ~/ 1024 ~/ 1024}MB');
+        debugPrint(
+          '[CacheStore] 空间不足：需要约 ${expectBytes ~/ 1024 ~/ 1024}MB，'
+          '可用 ${free ~/ 1024 ~/ 1024}MB',
+        );
         return false;
       }
     }
@@ -1383,9 +1442,8 @@ class CacheStore extends ChangeNotifier {
     // 每次下载都用新的取消令牌，并清掉上一次可能残留的中断标记
     final token = CancelToken();
     // 只有队列里正在下载的这一集才认领全局令牌（避免误伤单个下载）
-    final ownsGlobalToken = _active != null &&
-        _active!.bvid == bvid &&
-        _active!.cid == cid;
+    final ownsGlobalToken =
+        _active != null && _active!.bvid == bvid && _active!.cid == cid;
     if (ownsGlobalToken) _cancelToken = token;
     task
       ..cancelled = false
@@ -1530,7 +1588,8 @@ class CacheStore extends ChangeNotifier {
     try {
       final dir = await _root();
       final f = File(
-          '${dir.path}/${CacheEntry(bvid: bvid, cid: cid, bookTitle: '', chapterTitle: '').fileName}');
+        '${dir.path}/${CacheEntry(bvid: bvid, cid: cid, bookTitle: '', chapterTitle: '').fileName}',
+      );
       if (await f.exists()) await f.delete();
     } catch (_) {}
   }
@@ -1538,8 +1597,12 @@ class CacheStore extends ChangeNotifier {
   /// 某集的缓存文件对象（路径与下载写盘时完全一致）
   Future<File?> _fileOf(String bvid, int cid) async {
     if (bvid.isEmpty || cid == 0) return null;
-    final name =
-        CacheEntry(bvid: bvid, cid: cid, bookTitle: '', chapterTitle: '').fileName;
+    final name = CacheEntry(
+      bvid: bvid,
+      cid: cid,
+      bookTitle: '',
+      chapterTitle: '',
+    ).fileName;
     final dir = await audioDir();
     return File('${dir.path}/$name');
   }

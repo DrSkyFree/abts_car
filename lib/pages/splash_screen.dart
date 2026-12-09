@@ -78,14 +78,15 @@ class _SplashScreenState extends State<SplashScreen>
                       child: Image.asset(
                         'assets/logo.png',
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stack) => const ColoredBox(
-                          color: Color(0xFF0A1738),
-                          child: Icon(
-                            Icons.headset_rounded,
-                            size: 44,
-                            color: AppTheme.accent,
-                          ),
-                        ),
+                        errorBuilder: (context, error, stack) =>
+                            const ColoredBox(
+                              color: Color(0xFF0A1738),
+                              child: Icon(
+                                Icons.headset_rounded,
+                                size: 44,
+                                color: AppTheme.accent,
+                              ),
+                            ),
                       ),
                     ),
                   ),
@@ -114,8 +115,7 @@ class _SplashScreenState extends State<SplashScreen>
                     child: CircularProgressIndicator(
                       strokeWidth: 2.4,
                       color: AppTheme.accent,
-                      backgroundColor:
-                          AppTheme.accent.withValues(alpha: 0.12),
+                      backgroundColor: AppTheme.accent.withValues(alpha: 0.12),
                     ),
                   ),
                 ],

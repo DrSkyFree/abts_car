@@ -63,11 +63,13 @@ class CacheNotifier {
   }
 
   static void _update(String title, String text, int progress) {
-    _channel.invokeMethod('update', {
-      'title': title,
-      'text': text,
-      'progress': progress,
-    }).catchError((_) {});
+    _channel
+        .invokeMethod('update', {
+          'title': title,
+          'text': text,
+          'progress': progress,
+        })
+        .catchError((_) {});
   }
 
   static void _cancel() {

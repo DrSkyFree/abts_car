@@ -485,8 +485,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
       child: InkWell(
         borderRadius: radius,
         onTap: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const PlayerPage()));
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
         },
         child: Row(
           children: [
@@ -597,8 +598,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
   /// 点击 UP 主名进入他的主页（只看这一个人的内容）
   void _openUp(Book book) {
     if (book.mid == 0 || book.author.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('该作品没有 UP 主信息')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('该作品没有 UP 主信息')));
       return;
     }
     Navigator.of(context).push(
@@ -646,8 +648,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
       await player.playBook(_book!);
     }
     if (!mounted) return;
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const PlayerPage()));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
   }
 
   /// 缓存单集到本地（供离线收听）

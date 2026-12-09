@@ -30,11 +30,8 @@ class RecentPage extends StatelessWidget {
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               itemCount: items.length,
-              separatorBuilder: (_, _) => Divider(
-                height: 20,
-                thickness: 0.5,
-                color: AppTheme.divider,
-              ),
+              separatorBuilder: (_, _) =>
+                  Divider(height: 20, thickness: 0.5, color: AppTheme.divider),
               itemBuilder: (context, i) => _RecentTile(sb: items[i]),
             ),
     );
@@ -55,9 +52,7 @@ class _RecentTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       onTap: () {
         Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => BookDetailPage(bvid: sb.book.bvid),
-          ),
+          MaterialPageRoute(builder: (_) => BookDetailPage(bvid: sb.book.bvid)),
         );
       },
       child: Padding(
@@ -96,8 +91,9 @@ class _RecentTile extends StatelessWidget {
                       value: sb.percent,
                       minHeight: 4,
                       backgroundColor: AppTheme.surfaceHigh,
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(AppTheme.accent),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        AppTheme.accent,
+                      ),
                     ),
                   ),
                 ],
@@ -123,16 +119,16 @@ class _RecentTile extends StatelessWidget {
 
   Future<void> _resume(BuildContext context, BookPlayer player) async {
     if (player.book?.bvid == sb.book.bvid && player.loaded) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const PlayerPage()),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
       return;
     }
     player.flushProgress();
     await player.resumeShelf(sb);
     if (!context.mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const PlayerPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
   }
 }

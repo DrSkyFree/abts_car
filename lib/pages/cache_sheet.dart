@@ -7,6 +7,7 @@ import '../models/book.dart';
 import '../models/chapter.dart';
 import '../player/book_player.dart';
 import '../services/umeng_analytics.dart';
+import '../widgets/frosted_sheet.dart';
 
 /// 缓存选集：手动勾选章节后加入后台缓存队列（仅临时离线，7 天有效）
 ///
@@ -18,15 +19,22 @@ class CacheSheet extends StatefulWidget {
   final int? preselectIndex;
   const CacheSheet({super.key, this.book, this.preselectIndex});
 
-  static Future<void> show(BuildContext context,
-      {Book? book, int? preselectIndex}) {
+  static Future<void> show(
+    BuildContext context, {
+    Book? book,
+    int? preselectIndex,
+  }) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       scrollControlDisabledMaxHeightRatio: 0.9,
-      showDragHandle: true,
-      builder: (_) => CacheSheet(
-          book: book, preselectIndex: preselectIndex),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      // 磨砂玻璃容器自带拖拽把手，关闭默认把手
+      showDragHandle: false,
+      builder: (_) => FrostedSheet(
+        child: CacheSheet(book: book, preselectIndex: preselectIndex),
+      ),
     );
   }
 
@@ -70,7 +78,16 @@ class _CacheSheetState extends State<CacheSheet> {
     final list = _selected.toList()..sort();
 
     final items =
-        <({int cid, String chapterTitle, int durationSec, int page, String part, int order})>[];
+        <
+          ({
+            int cid,
+            String chapterTitle,
+            int durationSec,
+            int page,
+            String part,
+            int order,
+          })
+        >[];
     for (final i in list) {
       if (i < 0 || i >= chapters.length) continue;
       final c = chapters[i];
@@ -89,7 +106,10 @@ class _CacheSheetState extends State<CacheSheet> {
     final already = total - items.length;
     if (items.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('选中的 $total 集都已缓存'), duration: const Duration(seconds: 2)),
+        SnackBar(
+          content: Text('选中的 $total 集都已缓存'),
+          duration: const Duration(seconds: 2),
+        ),
       );
       Navigator.of(context).pop();
       return;
@@ -141,8 +161,11 @@ class _CacheSheetState extends State<CacheSheet> {
             padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
             child: Row(
               children: [
-                Icon(Icons.download_for_offline_outlined,
-                    size: 20, color: AppTheme.accent),
+                Icon(
+                  Icons.download_for_offline_outlined,
+                  size: 20,
+                  color: AppTheme.accent,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   '缓存选集',
@@ -180,12 +203,12 @@ class _CacheSheetState extends State<CacheSheet> {
                   onChanged: running
                       ? null
                       : (v) => setState(() {
-                            if (v == true) {
-                              _selected.add(i);
-                            } else {
-                              _selected.remove(i);
-                            }
-                          }),
+                          if (v == true) {
+                            _selected.add(i);
+                          } else {
+                            _selected.remove(i);
+                          }
+                        }),
                   dense: true,
                   title: Text(
                     '${c.page} · ${c.part}',
@@ -200,16 +223,21 @@ class _CacheSheetState extends State<CacheSheet> {
                     busy
                         ? '下载中 ${(task.progress * 100).round()}%'
                         : cached
-                            ? '已缓存'
-                            : c.durationText,
+                        ? '已缓存'
+                        : c.durationText,
                     style: TextStyle(
                       fontSize: 12,
-                      color: busy || cached ? AppTheme.accent : AppTheme.textSub,
+                      color: busy || cached
+                          ? AppTheme.accent
+                          : AppTheme.textSub,
                     ),
                   ),
                   secondary: cached && !busy
-                      ? Icon(Icons.offline_pin_rounded,
-                          size: 20, color: AppTheme.accent)
+                      ? Icon(
+                          Icons.offline_pin_rounded,
+                          size: 20,
+                          color: AppTheme.accent,
+                        )
                       : null,
                 );
               },
@@ -224,12 +252,12 @@ class _CacheSheetState extends State<CacheSheet> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: (_running || _selected.isEmpty) ? null : _start,
+                      onPressed: (_running || _selected.isEmpty)
+                          ? null
+                          : _start,
                       icon: const Icon(Icons.download_rounded, size: 18),
                       label: Text(
-                        running
-                            ? '正在后台缓存…'
-                            : '缓存选中的 ${_selected.length} 集（后台）',
+                        running ? '正在后台缓存…' : '缓存选中的 ${_selected.length} 集（后台）',
                       ),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(48),

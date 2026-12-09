@@ -132,9 +132,7 @@ class MyPage extends StatelessWidget {
             icon: Icons.person_search_rounded,
             color: AppTheme.toneCyan,
             title: '关注的 UP 主',
-            subtitle: follows == 0
-                ? '搜索主播并关注，只听 TA 的内容'
-                : '已关注 $follows 位',
+            subtitle: follows == 0 ? '搜索主播并关注，只听 TA 的内容' : '已关注 $follows 位',
             onTap: () => _push(context, const FollowPage()),
           ),
           _groupLabel('设置与关于'),
@@ -209,10 +207,15 @@ class MyPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
         child: TextButton.icon(
           onPressed: () => _confirmExit(context),
-          icon: Icon(Icons.power_settings_new_rounded,
-              size: 18, color: AppTheme.textSub),
-          label: Text('完全退出',
-              style: TextStyle(fontSize: 13, color: AppTheme.textSub)),
+          icon: Icon(
+            Icons.power_settings_new_rounded,
+            size: 18,
+            color: AppTheme.textSub,
+          ),
+          label: Text(
+            '完全退出',
+            style: TextStyle(fontSize: 13, color: AppTheme.textSub),
+          ),
         ),
       ),
     );
@@ -225,12 +228,18 @@ class MyPage extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
-        title: Text('完全退出',
-            style: TextStyle(color: AppTheme.textMain, fontSize: 17)),
+        title: Text(
+          '完全退出',
+          style: TextStyle(color: AppTheme.textMain, fontSize: 17),
+        ),
         content: Text(
           '将停止当前播放，并结束应用与后台播放服务。\n'
           '车机没有后台任务管理时，用这里彻底退出；下次打开会从上次的位置继续播放。',
-          style: TextStyle(fontSize: 12.5, color: AppTheme.textSub, height: 1.6),
+          style: TextStyle(
+            fontSize: 12.5,
+            color: AppTheme.textSub,
+            height: 1.6,
+          ),
         ),
         actions: [
           TextButton(
@@ -312,8 +321,13 @@ class MyPage extends StatelessWidget {
     );
   }
 
-  Widget _statRow(List<ShelfBook> books, List<ShelfBook> reading,
-      int cacheCount, int follows, BuildContext context) {
+  Widget _statRow(
+    List<ShelfBook> books,
+    List<ShelfBook> reading,
+    int cacheCount,
+    int follows,
+    BuildContext context,
+  ) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       // 用 Material 承载卡片底色：统计格子内 InkWell 的聚焦高亮
@@ -330,20 +344,33 @@ class MyPage extends StatelessWidget {
           child: Row(
             children: [
               // 统计项可点击直达对应页面
-              _statCell('${books.length}', '书架',
-                  Icons.collections_bookmark_outlined,
-                  onTap: () => _push(context, const FavoritesPage())),
+              _statCell(
+                '${books.length}',
+                '书架',
+                Icons.collections_bookmark_outlined,
+                onTap: () => _push(context, const FavoritesPage()),
+              ),
               _divider(),
               _statCell(
-                  '${reading.length}', '在听', Icons.headset_rounded,
-                  onTap: () => _push(context, const RecentPage())),
+                '${reading.length}',
+                '在听',
+                Icons.headset_rounded,
+                onTap: () => _push(context, const RecentPage()),
+              ),
               _divider(),
-              _statCell('$cacheCount', '已缓存',
-                  Icons.download_for_offline_outlined,
-                  onTap: () => _push(context, const CachePage())),
+              _statCell(
+                '$cacheCount',
+                '已缓存',
+                Icons.download_for_offline_outlined,
+                onTap: () => _push(context, const CachePage()),
+              ),
               _divider(),
-              _statCell('$follows', '关注', Icons.person_rounded,
-                  onTap: () => _push(context, const FollowPage())),
+              _statCell(
+                '$follows',
+                '关注',
+                Icons.person_rounded,
+                onTap: () => _push(context, const FollowPage()),
+              ),
             ],
           ),
         ),
@@ -355,8 +382,12 @@ class MyPage extends StatelessWidget {
     return Container(width: 1, height: 36, color: AppTheme.divider);
   }
 
-  Widget _statCell(String value, String label, IconData icon,
-      {VoidCallback? onTap}) {
+  Widget _statCell(
+    String value,
+    String label,
+    IconData icon, {
+    VoidCallback? onTap,
+  }) {
     final content = Column(
       children: [
         Icon(icon, size: 18, color: AppTheme.accent),
@@ -370,10 +401,7 @@ class MyPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Text(
-          label,
-          style: TextStyle(fontSize: 11, color: AppTheme.textSub),
-        ),
+        Text(label, style: TextStyle(fontSize: 11, color: AppTheme.textSub)),
       ],
     );
     if (onTap == null) return Expanded(child: content);
@@ -398,8 +426,11 @@ class MyPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: Row(
             children: [
-              Icon(Icons.play_circle_outline_rounded,
-                  size: 18, color: AppTheme.accent),
+              Icon(
+                Icons.play_circle_outline_rounded,
+                size: 18,
+                color: AppTheme.accent,
+              ),
               const SizedBox(width: 6),
               Text(
                 '继续收听',
@@ -486,10 +517,10 @@ class MyPage extends StatelessWidget {
   }
 
   String _themeSubtitle() => switch (ThemeController.instance.mode) {
-        ThemeMode.light => '浅色',
-        ThemeMode.dark => '深色',
-        ThemeMode.system => '跟随系统',
-      };
+    ThemeMode.light => '浅色',
+    ThemeMode.dark => '深色',
+    ThemeMode.system => '跟随系统',
+  };
 
   String _updateSubtitle() =>
       AppUpdate.configured ? '手动检查 · 当前 ${AppMeta.version}' : '暂未配置更新源';
@@ -503,8 +534,10 @@ class MyPage extends StatelessWidget {
   Future<void> _checkUpdate(BuildContext context) async {
     if (!AppUpdate.configured) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('暂未配置更新源，发布后再来'),
-            duration: Duration(seconds: 1)),
+        const SnackBar(
+          content: Text('暂未配置更新源，发布后再来'),
+          duration: Duration(seconds: 1),
+        ),
       );
       return;
     }
@@ -513,15 +546,22 @@ class MyPage extends StatelessWidget {
     if (!context.mounted) return;
     if (result.error != null) {
       messenger.showSnackBar(
-        SnackBar(content: Text(result.error!), duration: const Duration(seconds: 2)),
+        SnackBar(
+          content: Text(result.error!),
+          duration: const Duration(seconds: 2),
+        ),
       );
       return;
     }
-    AppAnalytics.onEvent('update_check', {'has_newer': result.hasNewer ? 1 : 0});
+    AppAnalytics.onEvent('update_check', {
+      'has_newer': result.hasNewer ? 1 : 0,
+    });
     if (!result.hasNewer) {
       messenger.showSnackBar(
-        SnackBar(content: Text('已是最新版本 ${AppMeta.version}'),
-            duration: const Duration(seconds: 1)),
+        SnackBar(
+          content: Text('已是最新版本 ${AppMeta.version}'),
+          duration: const Duration(seconds: 1),
+        ),
       );
       return;
     }
@@ -544,7 +584,11 @@ class MyPage extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               '应用内不提供下载与安装，请前往开源仓库的 Releases 页面下载 APK 后手动安装。',
-              style: TextStyle(fontSize: 12.5, color: AppTheme.textSub, height: 1.6),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.textSub,
+                height: 1.6,
+              ),
             ),
           ],
         ),
@@ -600,8 +644,10 @@ class MyPage extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: url));
     if (!context.mounted) return;
     messenger.showSnackBar(
-      SnackBar(content: Text('链接已复制\n$url'),
-          duration: const Duration(seconds: 3)),
+      SnackBar(
+        content: Text('链接已复制\n$url'),
+        duration: const Duration(seconds: 3),
+      ),
     );
   }
 }
@@ -629,9 +675,9 @@ class _ContinueCardState extends State<_ContinueCard> {
         final player = context.read<BookPlayer>();
         await player.resumeShelf(sb);
         if (!context.mounted) return;
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const PlayerPage()),
-        );
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const PlayerPage()));
       },
       onFocusChange: (v) {
         if (mounted && v != _focused) setState(() => _focused = v);
@@ -653,7 +699,9 @@ class _ContinueCardState extends State<_ContinueCard> {
                     right: 4,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: AppTheme.accent,
                         borderRadius: BorderRadius.circular(6),
@@ -661,7 +709,9 @@ class _ContinueCardState extends State<_ContinueCard> {
                       child: Text(
                         '${(sb.percent * 100).round()}%',
                         style: const TextStyle(
-                            fontSize: 10, color: Colors.white),
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),

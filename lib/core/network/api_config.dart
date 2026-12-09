@@ -39,7 +39,8 @@ class BiliEndpoints {
   static const String playUrl = '$base/x/player/wbi/playurl';
 
   /// buvid 激活（gaia 风控闭环：ExClimbWuzhi）
-  static const String activateBuvid = '$base/x/internal/gaia-gateway/ExClimbWuzhi';
+  static const String activateBuvid =
+      '$base/x/internal/gaia-gateway/ExClimbWuzhi';
 
   /// 二维码登录：获取生成参数（登录相关接口在 passport 域，api 域会 404）
   static const String qrGenerate =

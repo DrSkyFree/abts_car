@@ -65,11 +65,13 @@ class PageScaffold extends StatelessWidget {
                       iconButtonTheme: IconButtonThemeData(
                         style: ButtonStyle(
                           minimumSize: const WidgetStatePropertyAll(
-                              Size(48, 48)),
+                            Size(48, 48),
+                          ),
                           iconSize: const WidgetStatePropertyAll(28),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding:
-                              const WidgetStatePropertyAll(EdgeInsets.zero),
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.zero,
+                          ),
                         ),
                       ),
                       textButtonTheme: TextButtonThemeData(

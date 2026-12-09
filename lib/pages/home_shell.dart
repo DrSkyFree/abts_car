@@ -6,6 +6,7 @@ import '../core/theme/wide_mode.dart';
 import '../services/umeng_analytics.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/shelf_resume_button.dart';
+import '../widgets/sidebar_seam.dart';
 import 'bookshelf_page.dart';
 import 'discover_page.dart';
 import 'my_page.dart';
@@ -54,16 +55,18 @@ class _HomeShellState extends State<HomeShell> {
     // 侧栏固定紧凑图标+文字宽度（约 72dp），不做扩展态，避免占掉过多横向空间
     final wide = WideMode.useWideLayout(context);
 
-    final content = Column(
+    // MiniPlayer 悬浮叠加在内容之上（Stack），不再占据布局高度——
+    // 否则胶囊下方会留一条空白槽位，像遮罩一样挡住页面滚动内容
+    final content = Stack(
       children: [
-        Expanded(
+        Positioned.fill(
           child: IndexedStack(
             index: _tab,
             // 不用 const：系统明暗切换时需要重建，卡片文字颜色才会刷新
             children: [BookshelfPage(), DiscoverPage(), MyPage()],
           ),
         ),
-        MiniPlayer(),
+        Positioned(left: 0, right: 0, bottom: 0, child: MiniPlayer()),
       ],
     );
 
@@ -127,27 +130,8 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               ),
-              VerticalDivider(
-                width: 1,
-                thickness: 0.6,
-                color: AppTheme.divider,
-              ),
-              // 侧栏投影：8px 向右渐隐的柔和阴影，模块边界自然过渡且依然可辨
-              Container(
-                width: 8,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      Colors.black.withValues(
-                        alpha: AppTheme.isDark ? 0.42 : 0.16,
-                      ),
-                      Colors.black.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
+              // 侧栏右缘：贴边弧腰缝（拟物过渡，无外扩投影）
+              const SizedBox(width: 26, child: SidebarSeam()),
               Expanded(child: content),
             ],
           ),

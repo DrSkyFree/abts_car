@@ -39,11 +39,8 @@ class BookmarksPage extends StatelessWidget {
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               itemCount: items.length,
-              separatorBuilder: (_, _) => Divider(
-                height: 20,
-                thickness: 0.5,
-                color: AppTheme.divider,
-              ),
+              separatorBuilder: (_, _) =>
+                  Divider(height: 20, thickness: 0.5, color: AppTheme.divider),
               itemBuilder: (context, i) => _BookmarkTile(bm: items[i]),
             ),
     );
@@ -164,14 +161,10 @@ class _BookmarkTile extends StatelessWidget {
     if (!context.mounted) return;
     navigator.pop();
     if (!ok) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('书签加载失败，请检查网络后重试')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('书签加载失败，请检查网络后重试')));
       return;
     }
-    navigator.push(
-      MaterialPageRoute<void>(builder: (_) => const PlayerPage()),
-    );
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const PlayerPage()));
   }
 
   Future<void> _delete(BuildContext context) async {

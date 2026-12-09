@@ -41,6 +41,12 @@ class AudioFocus {
   /// 轮询探测：音乐流恢复活跃
   void Function()? onMusicActive;
 
+  /// 原生探测：有设备开麦（语音助手监听阶段）——听书模式暂停
+  void Function()? onMicActive;
+
+  /// 原生探测：开麦结束且防抖 8s 无新录音（助手退出监听）——听书模式续播
+  void Function()? onMicIdle;
+
   bool get _isAndroid => Platform.isAndroid;
 
   /// 订阅焦点事件（与来电事件共用同一通道）
@@ -72,6 +78,15 @@ class AudioFocus {
         case 'musicActive':
           LogCollector.instance.i('AudioFocus', 'musicActive（轮询：音乐流恢复）');
           onMusicActive?.call();
+        case 'micActive':
+          LogCollector.instance.i('AudioFocus', 'micActive（探测：设备开麦，助手监听中）');
+          onMicActive?.call();
+        case 'micIdle':
+          LogCollector.instance.i(
+            'AudioFocus',
+            'micIdle（探测：闭麦防抖 8s 完成，助手已退出监听）',
+          );
+          onMicIdle?.call();
         default:
           // 语音/媒体广播取证事件（broadcast:xxx）与其余未知事件
           LogCollector.instance.i('AudioFocus', '原生事件 $e');
@@ -84,7 +99,8 @@ class AudioFocus {
   Future<bool> request({String mode = 'music'}) async {
     if (!_isAndroid) return true;
     try {
-      return await _method.invokeMethod<bool>('request', {'mode': mode}) ?? false;
+      return await _method.invokeMethod<bool>('request', {'mode': mode}) ??
+          false;
     } catch (_) {
       return true;
     }

@@ -43,11 +43,7 @@ class LoginStore extends ChangeNotifier {
     final sp = await SharedPreferences.getInstance();
     await sp.setString(
       _key,
-      jsonEncode({
-        'login': _isLogin,
-        'name': _userName,
-        'face': _userFace,
-      }),
+      jsonEncode({'login': _isLogin, 'name': _userName, 'face': _userFace}),
     );
   }
 

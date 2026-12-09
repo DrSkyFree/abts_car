@@ -17,19 +17,17 @@ class UpUser {
   });
 
   /// 搜索结果里的昵称带 <em class="keyword"> 高亮标签，需要剥掉
-  static String _clean(String s) => s
-      .replaceAll('<em class="keyword">', '')
-      .replaceAll('</em>', '')
-      .trim();
+  static String _clean(String s) =>
+      s.replaceAll('<em class="keyword">', '').replaceAll('</em>', '').trim();
 
   factory UpUser.fromSearch(Map<String, dynamic> m) => UpUser(
-        mid: int.tryParse('${m['mid'] ?? 0}') ?? 0,
-        name: _clean(m['uname'] as String? ?? ''),
-        face: _normalize(m['upic'] as String? ?? ''),
-        sign: _clean(m['usign'] as String? ?? ''),
-        fans: int.tryParse('${m['fans'] ?? 0}') ?? 0,
-        videos: int.tryParse('${m['videos'] ?? 0}') ?? 0,
-      );
+    mid: int.tryParse('${m['mid'] ?? 0}') ?? 0,
+    name: _clean(m['uname'] as String? ?? ''),
+    face: _normalize(m['upic'] as String? ?? ''),
+    sign: _clean(m['usign'] as String? ?? ''),
+    fans: int.tryParse('${m['fans'] ?? 0}') ?? 0,
+    videos: int.tryParse('${m['videos'] ?? 0}') ?? 0,
+  );
 
   static String _normalize(String u) {
     final s = u.trim();
@@ -40,20 +38,20 @@ class UpUser {
   }
 
   Map<String, dynamic> toJson() => {
-        'mid': mid,
-        'name': name,
-        'face': face,
-        'sign': sign,
-        'fans': fans,
-        'videos': videos,
-      };
+    'mid': mid,
+    'name': name,
+    'face': face,
+    'sign': sign,
+    'fans': fans,
+    'videos': videos,
+  };
 
   factory UpUser.fromJson(Map<String, dynamic> m) => UpUser(
-        mid: int.tryParse('${m['mid'] ?? 0}') ?? 0,
-        name: m['name'] as String? ?? '',
-        face: m['face'] as String? ?? '',
-        sign: m['sign'] as String? ?? '',
-        fans: int.tryParse('${m['fans'] ?? 0}') ?? 0,
-        videos: int.tryParse('${m['videos'] ?? 0}') ?? 0,
-      );
+    mid: int.tryParse('${m['mid'] ?? 0}') ?? 0,
+    name: m['name'] as String? ?? '',
+    face: m['face'] as String? ?? '',
+    sign: m['sign'] as String? ?? '',
+    fans: int.tryParse('${m['fans'] ?? 0}') ?? 0,
+    videos: int.tryParse('${m['videos'] ?? 0}') ?? 0,
+  );
 }

@@ -62,8 +62,7 @@ class _UpHomePageState extends State<UpHomePage> {
       _noMore = false;
     });
     try {
-      final res = await _bili.upAudios(widget.up,
-          page: 1, pageSize: _pageSize);
+      final res = await _bili.upAudios(widget.up, page: 1, pageSize: _pageSize);
       if (!mounted) return;
       setState(() {
         _books = _sortByPubdate(res.books);
@@ -86,8 +85,11 @@ class _UpHomePageState extends State<UpHomePage> {
     setState(() => _loadingMore = true);
     try {
       final next = _page + 1;
-      final res =
-          await _bili.upAudios(widget.up, page: next, pageSize: _pageSize);
+      final res = await _bili.upAudios(
+        widget.up,
+        page: next,
+        pageSize: _pageSize,
+      );
       if (!mounted) return;
       setState(() {
         _page = next;
@@ -142,8 +144,7 @@ class _UpHomePageState extends State<UpHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final following =
-        context.watch<FollowStore>().isFollowing(widget.up.mid);
+    final following = context.watch<FollowStore>().isFollowing(widget.up.mid);
 
     return PageScaffold(
       title: Text(
@@ -203,11 +204,15 @@ class _UpHomePageState extends State<UpHomePage> {
                 child: CircleAvatar(
                   radius: 27,
                   backgroundColor: AppTheme.surfaceHigh,
-                  backgroundImage:
-                      up.face.isNotEmpty ? NetworkImage(up.face) : null,
+                  backgroundImage: up.face.isNotEmpty
+                      ? NetworkImage(up.face)
+                      : null,
                   child: up.face.isEmpty
-                      ? const Icon(Icons.person_rounded,
-                          size: 28, color: AppTheme.accent)
+                      ? const Icon(
+                          Icons.person_rounded,
+                          size: 28,
+                          color: AppTheme.accent,
+                        )
                       : null,
                 ),
               ),
@@ -235,7 +240,8 @@ class _UpHomePageState extends State<UpHomePage> {
                             if (i > 0)
                               Padding(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 8),
+                                  horizontal: 8,
+                                ),
                                 child: Container(
                                   width: 2,
                                   height: 2,
@@ -248,8 +254,9 @@ class _UpHomePageState extends State<UpHomePage> {
                             Text(
                               stats[i],
                               style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSub),
+                                fontSize: 12,
+                                color: AppTheme.textSub,
+                              ),
                             ),
                           ],
                         ],
@@ -263,14 +270,18 @@ class _UpHomePageState extends State<UpHomePage> {
                 onPressed: _toggleFollow,
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 8),
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   minimumSize: const Size(0, 34),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(
                   following ? '已关注' : '+ 关注',
                   style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w600),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -282,7 +293,10 @@ class _UpHomePageState extends State<UpHomePage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 12.5, color: AppTheme.textSub, height: 1.6),
+                fontSize: 12.5,
+                color: AppTheme.textSub,
+                height: 1.6,
+              ),
             ),
           ],
         ],
@@ -292,9 +306,7 @@ class _UpHomePageState extends State<UpHomePage> {
 
   Widget _buildBody() {
     if (_loading) {
-      return Center(
-        child: CircularProgressIndicator(color: AppTheme.accent),
-      );
+      return Center(child: CircularProgressIndicator(color: AppTheme.accent));
     }
     if (_error != null) {
       return _message(
@@ -310,14 +322,15 @@ class _UpHomePageState extends State<UpHomePage> {
       return _message(
         icon: Icons.mic_off_outlined,
         title: '暂时取不到「${widget.up.name}」的投稿',
-        subtitle: '该 UP 主可能没有公开合集，或游客访问被 B 站风控限制。\n'
+        subtitle:
+            '该 UP 主可能没有公开合集，或游客访问被 B 站风控限制。\n'
             '可以下拉重试，或直接搜索 TA 的名字看相关内容。',
         actionLabel: '搜索「${widget.up.name}」',
         onAction: () {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => SearchPage(
-                  initialKeyword: widget.up.name, autofocus: false),
+              builder: (_) =>
+                  SearchPage(initialKeyword: widget.up.name, autofocus: false),
             ),
           );
         },
@@ -339,8 +352,11 @@ class _UpHomePageState extends State<UpHomePage> {
               color: AppTheme.surface,
               child: Row(
                 children: [
-                  Icon(Icons.video_library_outlined,
-                      size: 16, color: AppTheme.accent),
+                  Icon(
+                    Icons.video_library_outlined,
+                    size: 16,
+                    color: AppTheme.accent,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     '投稿内容',
@@ -355,7 +371,9 @@ class _UpHomePageState extends State<UpHomePage> {
                     Text(
                       '已加载 ${_books.length}',
                       style: TextStyle(
-                          fontSize: 11.5, color: AppTheme.textHint),
+                        fontSize: 11.5,
+                        color: AppTheme.textHint,
+                      ),
                     ),
                 ],
               ),
@@ -368,14 +386,11 @@ class _UpHomePageState extends State<UpHomePage> {
           return InkWell(
             onTap: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => BookDetailPage(bvid: b.bvid),
-                ),
+                MaterialPageRoute(builder: (_) => BookDetailPage(bvid: b.bvid)),
               );
             },
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
                   BookCover(url: b.pic, width: 96, height: 60),
@@ -399,38 +414,53 @@ class _UpHomePageState extends State<UpHomePage> {
                         Row(
                           children: [
                             if (b.durationText.isNotEmpty)
-                              Text(b.durationText,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.textSub)),
+                              Text(
+                                b.durationText,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSub,
+                                ),
+                              ),
                             if (b.pubdate > 0) ...[
                               const SizedBox(width: 8),
-                              Text(Fmt.date(b.pubdate),
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.textHint)),
+                              Text(
+                                Fmt.date(b.pubdate),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textHint,
+                                ),
+                              ),
                             ],
                             if (b.play > 0) ...[
                               const SizedBox(width: 8),
-                              Text('${Fmt.count(b.play)} 播放',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.textHint)),
+                              Text(
+                                '${Fmt.count(b.play)} 播放',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textHint,
+                                ),
+                              ),
                             ],
                             if (shelf.isOnShelf(b.bvid)) ...[
                               const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 5, vertical: 1),
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.accent
-                                      .withValues(alpha: 0.15),
+                                  color: AppTheme.accent.withValues(
+                                    alpha: 0.15,
+                                  ),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
-                                child: Text('书架',
-                                    style: TextStyle(
-                                        fontSize: 10,
-                                        color: AppTheme.accent)),
+                                child: Text(
+                                  '书架',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.accent,
+                                  ),
+                                ),
                               ),
                             ],
                           ],
@@ -456,7 +486,9 @@ class _UpHomePageState extends State<UpHomePage> {
             width: 22,
             height: 22,
             child: CircularProgressIndicator(
-                strokeWidth: 2.5, color: AppTheme.accent),
+              strokeWidth: 2.5,
+              color: AppTheme.accent,
+            ),
           ),
         ),
       );
@@ -465,8 +497,10 @@ class _UpHomePageState extends State<UpHomePage> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Center(
-          child: Text('— 没有更多了 —',
-              style: TextStyle(fontSize: 12, color: AppTheme.textHint)),
+          child: Text(
+            '— 没有更多了 —',
+            style: TextStyle(fontSize: 12, color: AppTheme.textHint),
+          ),
         ),
       );
     }
@@ -475,8 +509,10 @@ class _UpHomePageState extends State<UpHomePage> {
       child: Center(
         child: TextButton(
           onPressed: _loadMore,
-          child: Text('加载更多',
-              style: TextStyle(color: AppTheme.accent, fontSize: 13)),
+          child: Text(
+            '加载更多',
+            style: TextStyle(color: AppTheme.accent, fontSize: 13),
+          ),
         ),
       ),
     );
@@ -512,9 +548,10 @@ class _UpHomePageState extends State<UpHomePage> {
                 subtitle,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    fontSize: 12.5,
-                    color: AppTheme.textSub,
-                    height: 1.7),
+                  fontSize: 12.5,
+                  color: AppTheme.textSub,
+                  height: 1.7,
+                ),
               ),
             ],
             if (actionLabel != null && onAction != null) ...[
