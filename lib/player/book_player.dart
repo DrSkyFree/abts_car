@@ -488,23 +488,23 @@ class BookPlayer extends ChangeNotifier {
   }
 
   /// 设置 mpv 缓存参数（open 前调用；NativePlayer.setProperty 动态可调）
-  /// 初始 30 秒缓冲，稳定播放 1 分钟后自动升到 60 秒
+  /// 初始即 60 秒缓冲抗 CDN 波动，稳定播放 1 分钟后降低 underrun 灵敏度
   Future<void> _applyMpvCache({bool level1 = false}) async {
     try {
       final p = _player.platform;
       if (p is! NativePlayer) return;
       if (level1) {
-        // 稳定后：60 秒缓冲
+        // 稳定后：60 秒缓冲 + underrun 降回 1MB（网络已验证稳定）
         await p.setProperty('demuxer-max-secs', '60');
         await p.setProperty('demuxer-max-bytes', '134217728'); // 128MB
         await p.setProperty('cache-underrun', '1048576'); // 1MB 触发暂停
       } else {
-        // 初始：30 秒缓冲
-        await p.setProperty('cache-secs', '30');
-        await p.setProperty('demuxer-max-secs', '30');
-        await p.setProperty('demuxer-max-bytes', '67108864'); // 64MB
+        // 初始：60 秒缓冲 + 4MB 提前触发回填，抗 CDN 限速波动
+        await p.setProperty('cache-secs', '60');
+        await p.setProperty('demuxer-max-secs', '60');
+        await p.setProperty('demuxer-max-bytes', '134217728'); // 128MB
         await p.setProperty('cache-pause', 'yes');
-        await p.setProperty('cache-underrun', '2097152'); // 2MB 触发暂停
+        await p.setProperty('cache-underrun', '4194304'); // 4MB 触发暂停
         await p.setProperty('cache-buffering', 'yes');
       }
     } catch (e) {
@@ -526,7 +526,7 @@ class BookPlayer extends ChangeNotifier {
       _bufferedInLastTick = false;
       // 30 秒初始 → 稳定 60 秒后升到 60 秒
       if (_stableSecs == 60) {
-        debugPrint('[BookPlayer] 稳定播放 60s，mpv 缓存升到 60s');
+        debugPrint('[BookPlayer] 稳定播放 60s，mpv 缓存维持 60s，underrun 降回 1MB');
         unawaited(_applyMpvCache(level1: true));
       }
     });
