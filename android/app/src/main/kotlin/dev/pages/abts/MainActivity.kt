@@ -256,15 +256,16 @@ class MainActivity : AudioServiceActivity() {
     /// （musicInactive 零次），录音会话被常驻唤醒服务全天占用（mic 恒 busy，
     /// 开麦检测在本车失效），焦点事件只收到 GAIN 不见 ducked。
     /// 助手交互当前唯一可靠信号 = 助手自身的 TTS 播放流：
-    /// 枚举活动播放（API 26+，无需权限），usage=USAGE_ASSISTANT 且 STARTED。
+    /// 枚举活动播放（API 26+，无需权限），usage=USAGE_ASSISTANT。
+    /// 注意：getActivePlaybackConfigurations 只返回正在播放的会话，
+    /// 且 AudioPlaybackConfiguration.getState 是 SystemApi（三方不可用），无需判 state。
     private fun assistantPlaybackBusy(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val am = audioManager ?: return false
         return try {
             am.activePlaybackConfigurations.any { cfg ->
                 try {
-                    cfg.state == AudioPlaybackConfiguration.PLAYER_STATE_STARTED &&
-                        cfg.audioAttributes.usage == AudioAttributes.USAGE_ASSISTANT
+                    cfg.audioAttributes.usage == AudioAttributes.USAGE_ASSISTANT
                 } catch (_: Exception) {
                     false
                 }
@@ -281,11 +282,7 @@ class MainActivity : AudioServiceActivity() {
             audioManager?.activePlaybackConfigurations
                 ?.mapNotNull { cfg ->
                     try {
-                        if (cfg.state == AudioPlaybackConfiguration.PLAYER_STATE_STARTED) {
-                            "u${cfg.audioAttributes.usage}"
-                        } else {
-                            null
-                        }
+                        "u${cfg.audioAttributes.usage}"
                     } catch (_: Exception) {
                         null
                     }
