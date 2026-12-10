@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +29,25 @@ import 'services/umeng_analytics.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 全局异常捕获落日志（崩溃诊断主通道）：
+  //  - FlutterError.onError：Flutter 框架内未捕获异常（构建/布局/回调）
+  //  - PlatformDispatcher.onError：Dart isolate 未捕获异步异常
+  // 两者都记 E 级进关键 buffer（500→800 条），熄火/退出自动导出时可回溯。
+  // 捕获后不吞：仍走系统默认行为（release 下进程照常继续/终止由系统决定）。
+  FlutterError.onError = (details) {
+    LogCollector.instance.e(
+      'Crash',
+      'Flutter 异常: ${details.exception}\n${details.stack?.toString().split('\n').take(12).join('\n')}',
+    );
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (e, stack) {
+    LogCollector.instance.e(
+      'Crash',
+      'Dart 未捕获异常: $e\n${stack.toString().split('\n').take(12).join('\n')}',
+    );
+    return false; // 不拦截，交给系统默认处理
+  };
   // 注意：runApp 之前任何一步抛异常或卡住，系统都会一直停在原生启动图
   // （深空蓝底 + LOGO）上，只能杀进程重进。因此这里逐项 try/catch，
   // 并且不再 await 平台通道调用。

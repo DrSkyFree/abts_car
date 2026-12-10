@@ -27,8 +27,10 @@ class LogCollector {
   static const _kEnabled = 'log_capture_enabled';
   // 常规开发日志量级：普通 buffer 2000 条（约覆盖 1~2 小时播放 + 全流程），
   // 关键 buffer 500 条（熄火决策链），内存占用约 0.5MB 以内，对车机无压力
-  static const _kMaxEntries = 2000;
-  static const _kMaxKeyEntries = 500;
+  // v1.4.56 扩容：新增播放状态/缓冲/增益/停滞取证后，长会话写入量上升；
+  // 3000+800 条内存开销 <500KB，可覆盖数小时会话的决策链回溯
+  static const _kMaxEntries = 3000;
+  static const _kMaxKeyEntries = 800;
 
   /// 关键事件来源白名单：熄火排查的决策链埋点（与各埋点文件保持一致）
   static const _keySources = {

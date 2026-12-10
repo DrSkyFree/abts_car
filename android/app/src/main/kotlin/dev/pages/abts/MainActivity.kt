@@ -74,6 +74,11 @@ class MainActivity : AudioServiceActivity() {
     private var micPending: Boolean? = null
     private var micStreak = 0
 
+    /// 助手 TTS 检测状态（usage=ASSISTANT 播放流探测）
+    private var assistantLastStable = false
+    private var assistantPending: Boolean? = null
+    private var assistantStreak = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         disableSystemFocusHighlight(window.decorView)
@@ -247,6 +252,51 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /// 助手 TTS 检测（v1.4.56）：12-09 日志实锤——长安助手监听阶段不切音乐流
+    /// （musicInactive 零次），录音会话被常驻唤醒服务全天占用（mic 恒 busy，
+    /// 开麦检测在本车失效），焦点事件只收到 GAIN 不见 ducked。
+    /// 助手交互当前唯一可靠信号 = 助手自身的 TTS 播放流：
+    /// 枚举活动播放（API 26+，无需权限），usage=USAGE_ASSISTANT 且 STARTED。
+    private fun assistantPlaybackBusy(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val am = audioManager ?: return false
+        return try {
+            am.activePlaybackConfigurations.any { cfg ->
+                try {
+                    cfg.state == AudioPlaybackConfiguration.PLAYER_STATE_STARTED &&
+                        cfg.audioAttributes.usage == AudioAttributes.USAGE_ASSISTANT
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /// 活动播放的 usage 快照（焦点事件归因：区分助手 TTS / 导航 / 其他媒体）
+    private fun usageSnapshot(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "n/a"
+        return try {
+            audioManager?.activePlaybackConfigurations
+                ?.mapNotNull { cfg ->
+                    try {
+                        if (cfg.state == AudioPlaybackConfiguration.PLAYER_STATE_STARTED) {
+                            "u${cfg.audioAttributes.usage}"
+                        } else {
+                            null
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                ?.joinToString(",")
+                ?.takeIf { it.isNotEmpty() } ?: "none"
+        } catch (_: Exception) {
+            "err"
+        }
+    }
+
     /// 每秒探测：连续 2 次相同读数才确认迁移，过滤单次抖动
     private val musicWatch = object : Runnable {
         override fun run() {
@@ -291,6 +341,31 @@ class MainActivity : AudioServiceActivity() {
                     // Dart 未监听时忽略
                 }
             }
+
+            // 助手 TTS 探测：TTS 出声立即报；静默连续 10 秒才报 idle
+            // （覆盖助手逐句 TTS 之间 2~5s 的停顿，避免句间误续播）
+            val assistantBusy = try {
+                assistantPlaybackBusy()
+            } catch (_: Exception) {
+                false
+            }
+            if (assistantPending == null || assistantPending != assistantBusy) {
+                assistantPending = assistantBusy
+                assistantStreak = 1
+            } else {
+                assistantStreak++
+            }
+            val assistantNeed = if (assistantBusy) 1 else 10
+            if (assistantStreak >= assistantNeed && assistantLastStable != assistantBusy) {
+                assistantLastStable = assistantBusy
+                val event = if (assistantBusy) "assistantActive" else "assistantIdle"
+                NativeLog.append(this@MainActivity, "MusicWatch", event)
+                try {
+                    focusCallback?.success(event)
+                } catch (_: Exception) {
+                    // Dart 未监听时忽略
+                }
+            }
             watchHandler.postDelayed(this, 1000)
         }
     }
@@ -312,7 +387,18 @@ class MainActivity : AudioServiceActivity() {
             }
             micPending = null
             micStreak = 0
-            NativeLog.append(this, "MusicWatch", "watch on, start=$watchLastStable mic=$micLastStable")
+            assistantLastStable = try {
+                assistantPlaybackBusy()
+            } catch (_: Exception) {
+                false
+            }
+            assistantPending = null
+            assistantStreak = 0
+            NativeLog.append(
+                this,
+                "MusicWatch",
+                "watch on, start=$watchLastStable mic=$micLastStable assistant=$assistantLastStable",
+            )
             watchHandler.post(musicWatch)
         } else {
             NativeLog.append(this, "MusicWatch", "watch off")
@@ -330,24 +416,26 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        // 焦点事件全量落日志（v1.4.56 补缺口）：此前 loss 侧零日志，
+        // 12-09 出现 40 次 gained 无对应 ducked 的谜团，靠这里揭示真实到达的事件
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
-                // 打断结束：通知 Dart 侧续播
+                NativeLog.append(this, "Focus", "GAIN；playback=${usageSnapshot()}")
                 focusCallback?.success("gained")
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                // 来电/导航等暂时打断：暂停并等待恢复
+                NativeLog.append(this, "Focus", "TRANSIENT loss；playback=${usageSnapshot()}")
                 focusCallback?.success("interrupted")
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                // 短暂提示音：仅降低音量，不中断播放
+                NativeLog.append(this, "Focus", "CAN_DUCK loss；playback=${usageSnapshot()}")
                 focusCallback?.success("ducked")
             }
 
             AudioManager.AUDIOFOCUS_LOSS -> {
-                // 被其他播放器永久抢占：暂停且不自动恢复
+                NativeLog.append(this, "Focus", "PERMANENT loss；playback=${usageSnapshot()}")
                 focusCallback?.success("lost")
             }
         }

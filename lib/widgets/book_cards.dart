@@ -73,6 +73,10 @@ class BookGridItem extends StatefulWidget {
   final Book book;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+
+  /// 长按弹出操作层（v5 定稿）：回调携带封面全局矩形用于锚定弹层，
+  /// 非空时优先于 onLongPress（书架：书籍详情/移出书架）。
+  final void Function(Rect coverRect)? onLongPressMenu;
   final Widget? badge;
 
   const BookGridItem({
@@ -80,6 +84,7 @@ class BookGridItem extends StatefulWidget {
     required this.book,
     required this.onTap,
     this.onLongPress,
+    this.onLongPressMenu,
     this.badge,
   });
 
@@ -89,6 +94,18 @@ class BookGridItem extends StatefulWidget {
 
 class _BookGridItemState extends State<BookGridItem> {
   bool _focused = false;
+  final GlobalKey _coverKey = GlobalKey();
+
+  void _handleLongPress() {
+    if (widget.onLongPressMenu == null) {
+      widget.onLongPress?.call();
+      return;
+    }
+    final rb = _coverKey.currentContext?.findRenderObject() as RenderBox?;
+    if (rb == null || !rb.attached) return;
+    final rect = rb.localToGlobal(Offset.zero) & rb.size;
+    widget.onLongPressMenu!(rect);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +123,7 @@ class _BookGridItemState extends State<BookGridItem> {
       ),
       child: InkWell(
         onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
+        onLongPress: _handleLongPress,
         onFocusChange: (v) {
           if (mounted && v != _focused) setState(() => _focused = v);
         },
@@ -116,6 +133,7 @@ class _BookGridItemState extends State<BookGridItem> {
           children: [
             Expanded(
               child: Stack(
+                key: _coverKey,
                 fit: StackFit.expand,
                 children: [
                   BookCover(url: book.pic),

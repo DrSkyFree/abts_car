@@ -47,6 +47,14 @@ class AudioFocus {
   /// 原生探测：开麦结束且防抖 8s 无新录音（助手退出监听）——听书模式续播
   void Function()? onMicIdle;
 
+  /// 原生探测：助手 TTS 播放流活跃（usage=ASSISTANT）——听书模式暂停。
+  /// 12-09 日志实锤：助手监听阶段不切音乐流、录音会话被常驻唤醒服务全天占用
+  /// （mic 检测恒 busy 失效），TTS 播放流是唯一可靠信号
+  void Function()? onAssistantActive;
+
+  /// 原生探测：助手 TTS 静默连续 10s（逐句间隙不误报）——听书模式续播
+  void Function()? onAssistantIdle;
+
   bool get _isAndroid => Platform.isAndroid;
 
   /// 订阅焦点事件（与来电事件共用同一通道）
@@ -87,6 +95,18 @@ class AudioFocus {
             'micIdle（探测：闭麦防抖 8s 完成，助手已退出监听）',
           );
           onMicIdle?.call();
+        case 'assistantActive':
+          LogCollector.instance.i(
+            'AudioFocus',
+            'assistantActive（探测：助手 TTS 播放中）',
+          );
+          onAssistantActive?.call();
+        case 'assistantIdle':
+          LogCollector.instance.i(
+            'AudioFocus',
+            'assistantIdle（探测：助手 TTS 静默 10s）',
+          );
+          onAssistantIdle?.call();
         default:
           // 语音/媒体广播取证事件（broadcast:xxx）与其余未知事件
           LogCollector.instance.i('AudioFocus', '原生事件 $e');

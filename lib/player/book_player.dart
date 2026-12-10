@@ -97,6 +97,7 @@ class BookPlayer extends ChangeNotifier {
   int _session = 0;
   Duration _lastPos = Duration.zero;
   DateTime _lastPosAt = DateTime.now();
+  bool _stallLogged = false; // 停滞取证去重：每个停滞期只记一次
   bool _reconnecting = false;
 
   /// 正在执行 stop()：语音/通知栏可能重复下发停止指令
@@ -288,6 +289,7 @@ class BookPlayer extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefLoudnessComp, v);
     } catch (_) {}
+    LogCollector.instance.i('Player', '响度补偿 → ${v ? "开（+3dB）" : "关（原始直出）"}');
     await _applyAudioFilters();
     notifyListeners();
   }
@@ -305,13 +307,14 @@ class BookPlayer extends ChangeNotifier {
         final squeeze = _compressorInChain
             ? 'acompressor=threshold=-10dB:ratio=2:attack=20:release=250:makeup=0,'
             : '';
-        await p.setProperty(
-          'af',
-          '$comp${squeeze}alimiter=limit=0.95:level=false',
-        );
+        final chain = '$comp${squeeze}alimiter=limit=0.95:level=false';
+        await p.setProperty('af', chain);
+        // 音质诊断线索：af 链实际生效值（响度补偿/压缩器进出时机）
+        LogCollector.instance.i('Player', 'af 滤镜链 → [$chain]');
       }
     } catch (e) {
       debugPrint('[BookPlayer] apply audio filters failed: $e');
+      LogCollector.instance.w('Player', 'af 滤镜链设置失败: $e');
     }
   }
 
@@ -354,6 +357,17 @@ class BookPlayer extends ChangeNotifier {
       // 闪避（降低音量播提示音）期间不动实际音量，恢复时按 _volumeBeforeDuck 还原
       if (_ducking) return;
       await _player.setVolume(_effectiveGainPct * 100);
+      // 音质诊断线索：滑杆值 → 渐进曲线生效值（只在跨过 5% 档位时记，
+      // 拖动连续滑动不会刷屏）
+      final cur = (_effectiveGainPct * 100).round();
+      if ((cur - _lastLoggedGain).abs() >= 5) {
+        _lastLoggedGain = cur;
+        LogCollector.instance.i(
+          'Player',
+          '增益 ${(_volumePct * 100).round()}% → 生效 $cur%'
+              '${_loudnessComp ? "（含响度补偿 +3dB）" : "（响度补偿关）"}',
+        );
+      }
     } catch (e) {
       debugPrint('[BookPlayer] apply volume failed: $e');
     }
@@ -366,6 +380,8 @@ class BookPlayer extends ChangeNotifier {
     if (_volumePct <= 1.0) return _volumePct;
     return 1.0 + (_volumePct - 1.0) * 0.55;
   }
+
+  int _lastLoggedGain = -100; // 增益日志去重（≥5% 档位差才记）
 
   /// 放开 mpv 音量上限（只做一次）
   Future<void> _ensureVolumeMax() async {
@@ -622,13 +638,17 @@ class BookPlayer extends ChangeNotifier {
     });
     _player.stream.error.listen((e) async {
       debugPrint('[BookPlayer] player error: $e');
+      // 播放器错误全量落日志（E 级进关键 buffer，崩溃/断流诊断主线索）
+      LogCollector.instance.e('Player', '播放器错误: $e');
       // 重连进行中再次报错是重连链路的正常噪声，直接忽略，避免覆盖成功状态
       if (_reconnecting) return;
       _loading = false;
       // 长音频断流：先尝试自动重连，重连失败才报错
       if (_loaded) {
+        LogCollector.instance.w('Player', '播放器错误 → 尝试自动重连');
         final ok = await _reconnect();
         if (ok) return;
+        LogCollector.instance.e('Player', '自动重连失败，停止恢复');
       }
       _error = '播放失败，请稍后重试';
       notifyListeners();
@@ -643,6 +663,21 @@ class BookPlayer extends ChangeNotifier {
     _player.stream.playing.listen((final playing) {
       final ts = DateTime.now().toIso8601String();
       debugPrint('[BookPlayer] playing=$playing @ $ts');
+      // 播放状态流转全量落日志（卡顿/暂停排查主线索）：
+      // 标注挂起原因，区分用户操作 / 打断 / 来电 / 助手 / 熄火
+      LogCollector.instance.i(
+        'Player',
+        '播放状态 → ${playing ? "播放" : "暂停"}'
+            '（${_pausedByInterruption
+                ? "打断挂起"
+                : _pausedByCall
+                ? "来电挂起"
+                : _pausedByAssistant
+                ? "助手挂起"
+                : _playAllowed
+                ? "常规"
+                : "门闩未解锁"}）',
+      );
       _lastPos = currentPosition;
       _lastPosAt = DateTime.now();
       _pushState(force: true);
@@ -660,6 +695,13 @@ class BookPlayer extends ChangeNotifier {
     _player.stream.buffering.listen((final buffering) {
       debugPrint(
         '[BookPlayer] buffering=$buffering playing=${_player.state.playing}',
+      );
+      // 缓冲流转落日志（卡顿归因：缓冲 vs 焦点 vs 停滞），带水位；
+      // 只记状态翻转不记持续，CDN 抖动期不会刷屏
+      final buf = _player.state.buffer;
+      LogCollector.instance.i(
+        'Cache',
+        buffering ? '缓冲开始（水位 ${buf.inSeconds}s）' : '缓冲恢复（回填 ${buf.inSeconds}s）',
       );
       if (buffering) _bufferedInLastTick = true;
       _pushState();
@@ -683,10 +725,18 @@ class BookPlayer extends ChangeNotifier {
       if (pos != _lastPos) {
         _lastPos = pos;
         _lastPosAt = DateTime.now();
+        _stallLogged = false;
         return;
+      }
+      // 中段卡顿取证：非缓冲下进度停滞 5s（0.5~1s 级微卡顿属焦点/duck
+      // 周期，走 Focus 日志），每个停滞期只记一次 W 级进关键 buffer
+      if (!_stallLogged) {
+        _stallLogged = true;
+        LogCollector.instance.w('Player', '进度停滞 ≥5s（非缓冲，未达重连阈值）');
       }
       if (DateTime.now().difference(_lastPosAt) > const Duration(seconds: 40)) {
         debugPrint('[BookPlayer] 播放停滞超 40s（非缓冲），触发自动重连');
+        LogCollector.instance.w('Player', '播放停滞超 40s → 自动重连');
         unawaited(_reconnect());
       }
     });
@@ -754,6 +804,8 @@ class BookPlayer extends ChangeNotifier {
       ..onMusicActive = _onMusicStreamBack
       ..onMicActive = _onMicBusy
       ..onMicIdle = _onMicIdle
+      ..onAssistantActive = _onAssistantSpeaking
+      ..onAssistantIdle = _onAssistantDone
       ..start();
 
     // 熄屏（车机熄火休眠）：暂停并禁止后台自动续播，等用户重新打开应用
@@ -1076,11 +1128,19 @@ class BookPlayer extends ChangeNotifier {
   /// 原生探测：设备开麦（语音助手监听阶段）。
   /// 助手监听用户说话时不切音乐流（日志实锤），isMusicActive 对监听阶段
   /// 失明；开麦即暂停，唤醒立刻能听清指令。仅听书模式生效。
-  Future<void> _onMicBusy() async {
+  Future<void> _onMicBusy() => _pauseForAssistant('设备开麦（助手监听）');
+
+  /// 原生探测：助手 TTS 播放流活跃（usage=ASSISTANT）。
+  /// 主信号——mic 开麦检测在本车被常驻唤醒服务压制（恒 busy），TTS 流可靠
+  Future<void> _onAssistantSpeaking() =>
+      _pauseForAssistant('助手 TTS 播放（usage=ASSISTANT）');
+
+  /// 助手交互导致听书暂停（共用路径）：不放弃焦点，等待恢复事件续播
+  Future<void> _pauseForAssistant(String reason) async {
     if (_focusMode != 'listen') return;
     if (!_player.state.playing) return;
     if (_pausedByCall) return;
-    LogCollector.instance.w('Player', '听书模式：检测到设备开麦（助手监听）→ 暂停');
+    LogCollector.instance.w('Player', '听书模式：检测到$reason → 暂停');
     _assistantResumeTimer?.cancel();
     _pausedByAssistant = true;
     await _restoreVolumeIfDucked();
@@ -1091,15 +1151,21 @@ class BookPlayer extends ChangeNotifier {
   /// 原生侧已完成 8s 防抖（覆盖助手说完话 5-8s 自动退出 + TTS 间隙），
   /// Dart 侧再给 2s 缓冲后续播；与 musicActive 的 5s 续播共用计时器，
   /// 后到的事件覆盖先到的调度，避免双重恢复。
-  Future<void> _onMicIdle() async {
+  Future<void> _onMicIdle() => _resumeAfterAssistant('闭麦防抖 8s 完成');
+
+  /// 原生探测：助手 TTS 静默连续 10s（原生防抖完成），2s 后续播
+  Future<void> _onAssistantDone() => _resumeAfterAssistant('助手 TTS 静默 10s');
+
+  /// 助手交互结束的续播（共用路径）
+  Future<void> _resumeAfterAssistant(String reason) async {
     if (_focusMode != 'listen') return;
     if (!_pausedByInterruption) return;
     if (_pausedByCall) {
-      LogCollector.instance.i('MusicWatch', '闭麦但来电中 → 等 callEnded');
+      LogCollector.instance.i('MusicWatch', '$reason 但来电中 → 等 callEnded');
       return;
     }
     if (!_playAllowed) return;
-    LogCollector.instance.i('Player', '听书模式：助手退出监听（闭麦防抖完成），2s 后续播');
+    LogCollector.instance.i('Player', '听书模式：助手交互结束（$reason），2s 后续播');
     _assistantResumeTimer?.cancel();
     _assistantResumeTimer = Timer(const Duration(seconds: 2), () {
       unawaited(_resumeFromInterruption());

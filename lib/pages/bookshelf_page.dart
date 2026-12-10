@@ -121,7 +121,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
                       ? ShelfProgressBadge(percent: sb.percent)
                       : null,
                   onTap: () => playFromShelf(context, sb),
-                  onLongPress: () => confirmRemoveFromShelf(context, sb),
+                  onLongPressMenu: (coverRect) =>
+                      showShelfBookActions(context, sb, coverRect: coverRect),
                 );
               },
             ),

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/nav/home_tabs.dart';
 import '../core/storage/shelf_store.dart';
 import '../core/theme/app_theme.dart';
+import '../pages/book_detail_page.dart';
 import '../player/book_player.dart';
 import '../pages/player_page.dart';
 
@@ -156,6 +157,151 @@ Future<void> playFromShelf(BuildContext context, ShelfBook sb) async {
         ),
       );
       return;
+  }
+}
+
+/// 书架长按操作层（v5 定稿）：封面右侧 72×96 卡片（封面 75% 大小），
+/// 裸图标 + 小字标签、中缝 1px 细线；卡面应用 surface 色，
+/// 图标日间品牌蓝 / 夜间暮色玫（降饱和）。点空白处关闭。
+void showShelfBookActions(
+  BuildContext context,
+  ShelfBook sb, {
+  required Rect coverRect,
+}) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final size = MediaQuery.sizeOf(context);
+  const cardSize = Size(72, 96);
+  const gap = 8.0;
+  const margin = 12.0;
+
+  // 水平：默认封面右侧放不下时翻到左侧；垂直：与封面居中后收回屏内
+  double dx = coverRect.right + gap;
+  if (dx + cardSize.width > size.width - margin) {
+    dx = coverRect.left - gap - cardSize.width;
+  }
+  dx = dx.clamp(margin, size.width - margin - cardSize.width);
+  final dy = (coverRect.center.dy - cardSize.height / 2).clamp(
+    margin,
+    size.height - margin - cardSize.height,
+  );
+
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => Stack(
+      children: [
+        // 点击任意空白处关闭
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => entry.remove(),
+          ),
+        ),
+        Positioned(
+          left: dx,
+          top: dy,
+          width: cardSize.width,
+          height: cardSize.height,
+          child: _BookActionCard(
+            onDetail: () {
+              entry.remove();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => BookDetailPage(bvid: sb.book.bvid),
+                ),
+              );
+            },
+            onRemove: () {
+              entry.remove();
+              confirmRemoveFromShelf(context, sb);
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+  overlay.insert(entry);
+}
+
+/// 长按操作层卡片：两半分栏，裸图标无底色块，中缝 1px 细线
+class _BookActionCard extends StatelessWidget {
+  final VoidCallback onDetail;
+  final VoidCallback onRemove;
+
+  const _BookActionCard({required this.onDetail, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = AppTheme.isDark;
+    final iconColor = dark ? const Color(0xFFC4879F) : AppTheme.accent;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.divider, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.45 : 0.16),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: _BookAction(
+              icon: Icons.info_outline_rounded,
+              label: '书籍详情',
+              iconColor: iconColor,
+              onTap: onDetail,
+            ),
+          ),
+          Container(
+            height: 1,
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            color: AppTheme.divider,
+          ),
+          Expanded(
+            child: _BookAction(
+              icon: Icons.delete_outline_rounded,
+              label: '移出书架',
+              iconColor: iconColor,
+              onTap: onRemove,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BookAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  const _BookAction({
+    required this.icon,
+    required this.label,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 24, color: iconColor),
+          const SizedBox(height: 4),
+          Text(label, style: TextStyle(fontSize: 11, color: AppTheme.textSub)),
+        ],
+      ),
+    );
   }
 }
 
