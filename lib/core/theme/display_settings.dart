@@ -49,6 +49,11 @@ class DisplaySettings extends ChangeNotifier {
   static const _kFullscreen = 'display_fullscreen';
   static const _kAutoResolution = 'display_auto_resolution';
 
+  /// 旧版封面语义迁移标记：迁移只允许执行一次。
+  /// 此前无标记导致每次启动都把存储值再除以 0.85——用户设 120%，
+  /// 重启变 141%，表现为「自定义值丢失、恢复到某个固定值」。
+  static const _kCoverMigrated = 'display_cover_migrated_v2';
+
   // 可调范围（界面缩放同时作用于按钮、列表、封面等所有 dp 尺寸）
   static const double minScale = 0.7;
   static const double maxScale = 1.4;
@@ -164,12 +169,15 @@ class DisplaySettings extends ChangeNotifier {
     _scale = sp.getDouble(_kScale) ?? 1.0;
     _textScale = sp.getDouble(_kTextScale) ?? 1.0;
     _coverScale = sp.getDouble(_kCoverScale) ?? 1.0;
-    // 旧版语义迁移：存储值曾是「原始系数」（车机默认 0.85），
+    // 旧版语义迁移（一次性）：存储值曾是「原始系数」（车机默认 0.85），
     // 新语义是「相对设备基准的滑杆系数」。车机端除以旧默认 0.85，
     // 保留用户相对旧默认的调整比例（未调过的 0.85 → 100%；1.3 → 153%→钳 150%）；
-    // 手机端基准 1.0，语义不变无需迁移。
-    if (_device == DeviceProfile.car && _coverScale != 1.0) {
-      _coverScale = (_coverScale / 0.85).clamp(minCoverScale, maxCoverScale);
+    // 手机端基准 1.0，语义不变无需迁移。迁移后落标记，绝不再重复执行。
+    if (_device == DeviceProfile.car && sp.getBool(_kCoverMigrated) != true) {
+      if (_coverScale != 1.0) {
+        _coverScale = (_coverScale / 0.85).clamp(minCoverScale, maxCoverScale);
+      }
+      await sp.setBool(_kCoverMigrated, true);
     }
     _marginTop = sp.getDouble(_kMarginTop) ?? 0;
     _marginBottom = sp.getDouble(_kMarginBottom) ?? 0;

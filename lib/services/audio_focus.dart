@@ -55,6 +55,14 @@ class AudioFocus {
   /// 原生探测：助手 TTS 静默连续 10s（逐句间隙不误报）——听书模式续播
   void Function()? onAssistantIdle;
 
+  /// 原生探测：导航播报流活跃（usage=NAVIGATION_GUIDANCE）——压低音量继续播放。
+  /// 12-10 日志实锤：长安导航播报以 MAY_DUCK 抢焦点，被 duck 方收不到任何
+  /// 焦点事件，播报结束才补发 GAIN——焦点事件对播报全程失明，只能靠 usage 探测
+  void Function()? onNavigationActive;
+
+  /// 原生探测：导航播报静默连续 3s——还原被压低的音量
+  void Function()? onNavigationIdle;
+
   bool get _isAndroid => Platform.isAndroid;
 
   /// 订阅焦点事件（与来电事件共用同一通道）
@@ -107,6 +115,15 @@ class AudioFocus {
             'assistantIdle（探测：助手 TTS 静默 10s）',
           );
           onAssistantIdle?.call();
+        case 'navigationActive':
+          LogCollector.instance.i(
+            'AudioFocus',
+            'navigationActive（探测：导航播报 usage=NAVIGATION）',
+          );
+          onNavigationActive?.call();
+        case 'navigationIdle':
+          LogCollector.instance.i('AudioFocus', 'navigationIdle（探测：导航播报静默 3s）');
+          onNavigationIdle?.call();
         default:
           // 语音/媒体广播取证事件（broadcast:xxx）与其余未知事件
           LogCollector.instance.i('AudioFocus', '原生事件 $e');

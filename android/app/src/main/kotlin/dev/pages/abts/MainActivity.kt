@@ -79,6 +79,10 @@ class MainActivity : AudioServiceActivity() {
     private var assistantPending: Boolean? = null
     private var assistantStreak = 0
 
+    private var navLastStable = false
+    private var navPending: Boolean? = null
+    private var navStreak = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         disableSystemFocusHighlight(window.decorView)
@@ -275,6 +279,26 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /// 导航播报探测（v1.4.57）：usage=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+    /// 的活动播放流（API 26+，无需权限）。12-10 日志实锤快照 playback=u12
+    /// 与播报时段完全吻合。
+    private fun navigationPlaybackBusy(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val am = audioManager ?: return false
+        return try {
+            am.activePlaybackConfigurations.any { cfg ->
+                try {
+                    cfg.audioAttributes.usage ==
+                        AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /// 活动播放的 usage 快照（焦点事件归因：区分助手 TTS / 导航 / 其他媒体）
     private fun usageSnapshot(): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "n/a"
@@ -356,7 +380,37 @@ class MainActivity : AudioServiceActivity() {
             if (assistantStreak >= assistantNeed && assistantLastStable != assistantBusy) {
                 assistantLastStable = assistantBusy
                 val event = if (assistantBusy) "assistantActive" else "assistantIdle"
-                NativeLog.append(this@MainActivity, "MusicWatch", event)
+                // 附带 usage 快照：下次日志可直接归因 u1=媒体/u12=导航/u16=助手
+                NativeLog.append(this@MainActivity, "MusicWatch", "$event, playback=${usageSnapshot()}")
+                try {
+                    focusCallback?.success(event)
+                } catch (_: Exception) {
+                    // Dart 未监听时忽略
+                }
+            }
+
+            // 导航播报探测（v1.4.57）：12-10 日志实锤——长安导航播报以
+            // GAIN_TRANSIENT_MAY_DUCK 抢焦点，被 duck 方收不到任何事件，
+            // 播报结束后系统才补发 GAIN（焦点全程对播报失明）。
+            // 唯一可靠信号 = usage=NAVIGATION_GUIDANCE 的播放流：
+            // 出声立即报（压低音量），静默连续 3 秒报 idle（还原音量）。
+            val navBusy = try {
+                navigationPlaybackBusy()
+            } catch (_: Exception) {
+                false
+            }
+            if (navPending == null || navPending != navBusy) {
+                navPending = navBusy
+                navStreak = 1
+            } else {
+                navStreak++
+            }
+            val navNeed = if (navBusy) 1 else 3
+            if (navStreak >= navNeed && navLastStable != navBusy) {
+                navLastStable = navBusy
+                val event = if (navBusy) "navigationActive" else "navigationIdle"
+                // 附带 usage 快照：区分导航(u12)/助手(u16)/媒体(u1)同屏混播
+                NativeLog.append(this@MainActivity, "MusicWatch", "$event, playback=${usageSnapshot()}")
                 try {
                     focusCallback?.success(event)
                 } catch (_: Exception) {
@@ -391,10 +445,17 @@ class MainActivity : AudioServiceActivity() {
             }
             assistantPending = null
             assistantStreak = 0
+            navLastStable = try {
+                navigationPlaybackBusy()
+            } catch (_: Exception) {
+                false
+            }
+            navPending = null
+            navStreak = 0
             NativeLog.append(
                 this,
                 "MusicWatch",
-                "watch on, start=$watchLastStable mic=$micLastStable assistant=$assistantLastStable",
+                "watch on, start=$watchLastStable mic=$micLastStable assistant=$assistantLastStable nav=$navLastStable",
             )
             watchHandler.post(musicWatch)
         } else {

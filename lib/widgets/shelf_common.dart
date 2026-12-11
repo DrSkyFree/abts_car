@@ -160,9 +160,10 @@ Future<void> playFromShelf(BuildContext context, ShelfBook sb) async {
   }
 }
 
-/// 书架长按操作层（v5 定稿）：封面右侧 72×96 卡片（封面 75% 大小），
-/// 裸图标 + 小字标签、中缝 1px 细线；卡面应用 surface 色，
-/// 图标日间品牌蓝 / 夜间暮色玫（降饱和）。点空白处关闭。
+/// 书架长按操作层（v7 定稿）：封面右侧 72×116 卡片（宽高比 ≈1:1.6），
+/// 间距 4dp 贴近封面；裸图标 + 小字标签、中缝 1px 细线；卡面应用
+/// surface 色，图标日间品牌蓝 / 夜间暮色玫（降饱和）。点空白处关闭；
+/// 右侧放不下自动翻到封面左侧（边界兜底），上下随封面居中并收在屏内。
 void showShelfBookActions(
   BuildContext context,
   ShelfBook sb, {
@@ -170,8 +171,9 @@ void showShelfBookActions(
 }) {
   final overlay = Overlay.of(context, rootOverlay: true);
   final size = MediaQuery.sizeOf(context);
-  const cardSize = Size(72, 96);
-  const gap = 8.0;
+  // v7 定稿：72×116（宽高比 ≈1:1.6 黄金比例），间距 4dp 贴近封面
+  const cardSize = Size(72, 116);
+  const gap = 4.0;
   const margin = 12.0;
 
   // 水平：默认封面右侧放不下时翻到左侧；垂直：与封面居中后收回屏内

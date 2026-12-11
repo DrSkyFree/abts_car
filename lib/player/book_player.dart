@@ -179,6 +179,17 @@ class BookPlayer extends ChangeNotifier {
   static const Duration _assistantExitDelay = Duration(seconds: 5);
   Timer? _assistantResumeTimer;
 
+  /// 助手会话兜底：暂停后 90s 内没等到 assistantIdle/micIdle 探测（探测
+  /// 失效/系统异常）则强制续播，防止播放永久卡在暂停态。正常路径由
+  /// _resumeAfterAssistant 取消。
+  static const Duration _assistantFailsafe = Duration(seconds: 90);
+  Timer? _assistantFailsafeTimer;
+
+  /// 探测压低（usage 轮询通道）：导航播报与音乐模式助手 TTS 共用。
+  /// 计数语义：两路同时活跃只压一次，全部结束才还原，避免互相覆盖。
+  int _probeDuckCount = 0;
+  double _probeVolumeBefore = 1.0;
+
   Player get player => _player;
   Book? get book => _book;
   List<Chapter> get chapters => _chapters;
@@ -491,16 +502,15 @@ class BookPlayer extends ChangeNotifier {
     if (!_gateReady.isCompleted) _gateReady.complete();
   }
 
-  /// 音频焦点模式：读取持久化设置；听书模式顺带注册来电监听
+  /// 音频焦点模式：读取持久化设置；两种模式都注册来电监听
+  /// （来电暂停/挂断恢复对音乐模式同样生效，TelephonyManager 比焦点事件可靠）
   Future<void> _loadFocusMode() async {
     try {
       final sp = await SharedPreferences.getInstance();
       _focusMode = sp.getString('audio_focus_mode') ?? 'music';
     } catch (_) {}
     LogCollector.instance.i('Gate', '音频焦点模式=$_focusMode');
-    if (_focusMode == 'listen') {
-      unawaited(AudioFocus.instance.registerPhoneListener());
-    }
+    unawaited(AudioFocus.instance.registerPhoneListener());
   }
 
   /// 切换音频焦点模式（系统设置调用）：
@@ -517,15 +527,11 @@ class BookPlayer extends ChangeNotifier {
       'Gate',
       '音频焦点模式切换 → $mode${changed ? "" : "（无变化）"}',
     );
-    if (mode == 'listen') {
-      unawaited(AudioFocus.instance.registerPhoneListener());
-      // 切到听书且正在播放：立即开启音乐流轮询
-      if (_player.state.playing) {
-        unawaited(AudioFocus.instance.setMusicWatch(true));
-      }
-    } else {
-      // 切回音乐模式：关闭轮询
-      unawaited(AudioFocus.instance.setMusicWatch(false));
+    // 来电监听两模式都要；探测轮询（导航/助手压低、听书暂停续播）由
+    // 播放状态监听统一开关，切模式不再关闭——音乐模式同样依赖探测
+    unawaited(AudioFocus.instance.registerPhoneListener());
+    if (_player.state.playing || _pausedByInterruption) {
+      unawaited(AudioFocus.instance.setMusicWatch(true));
     }
   }
 
@@ -682,15 +688,12 @@ class BookPlayer extends ChangeNotifier {
       _lastPosAt = DateTime.now();
       _pushState(force: true);
       notifyListeners();
-      // 听书模式：开启原生 isMusicActive 轮询（长安车机语音助手
-      // 不走音频焦点，只能在路由层探测音乐流是否被切断）。
-      // 被打断挂起期间（_pausedByInterruption）保持轮询，否则收不到
-      // 「助手释放 → 音乐流恢复」的信号；用户手动暂停/熄火才关闭
-      if (_focusMode == 'listen') {
-        unawaited(
-          AudioFocus.instance.setMusicWatch(playing || _pausedByInterruption),
-        );
-      }
+      // 原生探测轮询（导航播报/助手 TTS/音乐流/mic）：两种模式都需要——
+      // 听书模式用于助手暂停/续播，音乐模式用于导航与助手压低音量、
+      // musicActive 兜底；被打断挂起期间保持轮询，用户手动暂停/熄火才关闭
+      unawaited(
+        AudioFocus.instance.setMusicWatch(playing || _pausedByInterruption),
+      );
     });
     _player.stream.buffering.listen((final buffering) {
       debugPrint(
@@ -772,6 +775,7 @@ class BookPlayer extends ChangeNotifier {
         debugPrint('[BookPlayer] 音频焦点被永久抢占，暂停');
         _transientPauseTimer?.cancel();
         _assistantResumeTimer?.cancel();
+        _assistantFailsafeTimer?.cancel();
         _pausedByInterruption = false;
         _pausedByCall = false;
         _pausedByAssistant = false;
@@ -782,11 +786,12 @@ class BookPlayer extends ChangeNotifier {
         unawaited(_restoreAfterFocusGain());
       }
       ..onCallStarted = () {
-        // 听书模式：来电立即暂停（音乐模式来电仍走 TRANSIENT 时间窗口）
-        if (_focusMode != 'listen') return;
-        LogCollector.instance.w('Player', '听书模式：来电 → 立即 pause');
+        // 两种模式：来电立即暂停（TelephonyManager 比焦点事件可靠——
+        // 12-10 日志实锤长安车机焦点派发不完整，TRANSIENT 窗口可能等不到）
+        LogCollector.instance.w('Player', '来电 → 立即 pause（$_focusMode 模式）');
         _transientPauseTimer?.cancel();
         _assistantResumeTimer?.cancel();
+        _assistantFailsafeTimer?.cancel();
         _pausedByCall = true;
         unawaited(() async {
           await _restoreVolumeIfDucked();
@@ -794,10 +799,9 @@ class BookPlayer extends ChangeNotifier {
         }());
       }
       ..onCallEnded = () {
-        // 听书模式：来电结束 → 恢复播放（GAIN 事件兜底）
-        if (_focusMode != 'listen') return;
+        // 两种模式：来电结束 → 恢复播放（GAIN 事件兜底）
         if (!_pausedByCall || !_pausedByInterruption) return;
-        LogCollector.instance.i('Player', '听书模式：来电结束 → 恢复播放');
+        LogCollector.instance.i('Player', '来电结束 → 恢复播放（$_focusMode 模式）');
         unawaited(_resumeFromInterruption());
       }
       ..onMusicInactive = _onMusicStreamLost
@@ -806,6 +810,8 @@ class BookPlayer extends ChangeNotifier {
       ..onMicIdle = _onMicIdle
       ..onAssistantActive = _onAssistantSpeaking
       ..onAssistantIdle = _onAssistantDone
+      ..onNavigationActive = _onNavigationStart
+      ..onNavigationIdle = _onNavigationEnd
       ..start();
 
     // 熄屏（车机熄火休眠）：暂停并禁止后台自动续播，等用户重新打开应用
@@ -872,6 +878,7 @@ class BookPlayer extends ChangeNotifier {
     unawaited(LogCollector.instance.autoSave());
     _playAllowed = false;
     _pausedByInterruption = false;
+    _assistantFailsafeTimer?.cancel();
     await _persistPlayAllowed();
     if (_player.state.playing) {
       await pause();
@@ -1025,6 +1032,8 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _pauseForInterruption() async {
     if (!_player.state.playing) return;
     _pausedByInterruption = true;
+    // 暂停期间探测压低已无意义，先还原，避免恢复播放时音量错误
+    await _resetProbeDuck();
     await _player.pause();
     _pushState(force: true);
     flushProgress();
@@ -1033,11 +1042,53 @@ class BookPlayer extends ChangeNotifier {
   /// 短暂提示音（CAN_DUCK）：压低音量到 ×0.3，结束后由 onFocusGained 还原
   Future<void> _duckVolume() async {
     if (_ducking || !_player.state.playing) return;
+    if (_probeDuckCount > 0) return; // 探测压低已生效，还原路径由探测侧走
     final v = _player.state.volume;
     if (v <= _duckedVolume) return;
     _ducking = true;
     _volumeBeforeDuck = v;
     await _player.setVolume(v * 0.3);
+  }
+
+  /// 探测压低（usage 探测，焦点事件失明时的独立通道）：
+  /// 导航播报（两模式）/ 助手 TTS（音乐模式）→ 压到 ×0.3 但不中断播放。
+  /// 已被焦点 duck（音量已低）则不再压，还原由焦点侧负责。
+  Future<void> _probeDuckStart() async {
+    _probeDuckCount++;
+    if (_probeDuckCount > 1) return;
+    if (_ducking) return;
+    final v = _player.state.volume;
+    if (v <= _duckedVolume) return;
+    _probeVolumeBefore = v;
+    await _player.setVolume(v * 0.3);
+    LogCollector.instance.i(
+      'Player',
+      '探测压低：音量 ${(v * 100).round()}% → ${(v * 30).round()}%',
+    );
+  }
+
+  /// 探测还原：全部活跃源结束后把音量还原到压低前的值（幂等）
+  Future<void> _probeDuckEnd() async {
+    if (_probeDuckCount > 0) _probeDuckCount--;
+    if (_probeDuckCount > 0) return;
+    if (_ducking) return;
+    final v = _probeVolumeBefore;
+    _probeVolumeBefore = 1.0;
+    if (v > 0 && v != 1.0) {
+      await _player.setVolume(v);
+      LogCollector.instance.i('Player', '探测还原：音量 → ${(v * 100).round()}%');
+    }
+  }
+
+  /// 系统打断暂停时清掉探测压低：暂停期间压低无意义，
+  /// 恢复播放时音量必须是用户设定值。焦点 duck（_ducking）由焦点侧自还原。
+  Future<void> _resetProbeDuck() async {
+    _probeDuckCount = 0;
+    final v = _probeVolumeBefore;
+    _probeVolumeBefore = 1.0;
+    if (!_ducking && v > 0 && v != 1.0) {
+      await _player.setVolume(v);
+    }
   }
 
   /// TRANSIENT 打断：先 duck 到 30% 继续播放，给 GAIN 一个短窗口。
@@ -1085,6 +1136,7 @@ class BookPlayer extends ChangeNotifier {
       LogCollector.instance.w('Player', '听书模式：TRANSIENT + 通话中($cs) → 来电暂停');
       debugPrint('[BookPlayer] 听书模式：来电打断，暂停');
       _transientPauseTimer?.cancel();
+      _assistantFailsafeTimer?.cancel();
       _pausedByCall = true;
       await _restoreVolumeIfDucked();
       await _pauseForInterruption();
@@ -1093,6 +1145,7 @@ class BookPlayer extends ChangeNotifier {
     LogCollector.instance.w('Player', '听书模式：非来电 TRANSIENT → 语音助手唤醒，立即暂停');
     debugPrint('[BookPlayer] 听书模式：语音助手唤醒，暂停');
     _transientPauseTimer?.cancel();
+    _armAssistantFailsafe();
     _pausedByAssistant = true;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
@@ -1120,6 +1173,7 @@ class BookPlayer extends ChangeNotifier {
     LogCollector.instance.w('Player', '听书模式：音乐流中断复查确认（语音助手/导航抢占）→ 暂停');
     debugPrint('[BookPlayer] 轮询探测到打断（焦点未通知），暂停');
     _assistantResumeTimer?.cancel();
+    _armAssistantFailsafe();
     _pausedByAssistant = true;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
@@ -1131,9 +1185,18 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _onMicBusy() => _pauseForAssistant('设备开麦（助手监听）');
 
   /// 原生探测：助手 TTS 播放流活跃（usage=ASSISTANT）。
-  /// 主信号——mic 开麦检测在本车被常驻唤醒服务压制（恒 busy），TTS 流可靠
-  Future<void> _onAssistantSpeaking() =>
-      _pauseForAssistant('助手 TTS 播放（usage=ASSISTANT）');
+  /// 听书模式：主信号——mic 开麦检测在本车被常驻唤醒服务压制（恒 busy），
+  /// TTS 流可靠 → 暂停，等 idle 探测恢复。
+  /// 音乐模式：压低音量不中断播放，TTS 静默 10s 后还原（12-10 轮询实锤）。
+  Future<void> _onAssistantSpeaking() async {
+    if (_focusMode == 'listen') {
+      await _pauseForAssistant('助手 TTS 播放（usage=ASSISTANT）');
+      return;
+    }
+    if (!_player.state.playing) return;
+    LogCollector.instance.i('Player', '音乐模式：助手 TTS 播放 → 压低音量，播放不中断');
+    await _probeDuckStart();
+  }
 
   /// 助手交互导致听书暂停（共用路径）：不放弃焦点，等待恢复事件续播
   Future<void> _pauseForAssistant(String reason) async {
@@ -1142,6 +1205,7 @@ class BookPlayer extends ChangeNotifier {
     if (_pausedByCall) return;
     LogCollector.instance.w('Player', '听书模式：检测到$reason → 暂停');
     _assistantResumeTimer?.cancel();
+    _armAssistantFailsafe();
     _pausedByAssistant = true;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
@@ -1153,8 +1217,29 @@ class BookPlayer extends ChangeNotifier {
   /// 后到的事件覆盖先到的调度，避免双重恢复。
   Future<void> _onMicIdle() => _resumeAfterAssistant('闭麦防抖 8s 完成');
 
-  /// 原生探测：助手 TTS 静默连续 10s（原生防抖完成），2s 后续播
-  Future<void> _onAssistantDone() => _resumeAfterAssistant('助手 TTS 静默 10s');
+  /// 原生探测：助手 TTS 静默连续 10s（原生防抖完成）
+  /// 听书模式：2s 后续播；音乐模式：还原被压低的音量
+  Future<void> _onAssistantDone() async {
+    if (_focusMode != 'listen') {
+      LogCollector.instance.i('Player', '音乐模式：助手 TTS 静默 10s → 还原音量');
+      await _probeDuckEnd();
+      return;
+    }
+    await _resumeAfterAssistant('助手 TTS 静默 10s');
+  }
+
+  /// 助手会话兜底计时：探测失效时防播放永久卡在暂停态
+  void _armAssistantFailsafe() {
+    _assistantFailsafeTimer?.cancel();
+    _assistantFailsafeTimer = Timer(_assistantFailsafe, () {
+      if (!_pausedByInterruption || _pausedByCall || !_playAllowed) return;
+      LogCollector.instance.w(
+        'Player',
+        '助手会话超 ${_assistantFailsafe.inSeconds}s 未收到 idle 探测（兜底）→ 强制续播',
+      );
+      unawaited(_resumeFromInterruption());
+    });
+  }
 
   /// 助手交互结束的续播（共用路径）
   Future<void> _resumeAfterAssistant(String reason) async {
@@ -1167,19 +1252,28 @@ class BookPlayer extends ChangeNotifier {
     if (!_playAllowed) return;
     LogCollector.instance.i('Player', '听书模式：助手交互结束（$reason），2s 后续播');
     _assistantResumeTimer?.cancel();
+    _assistantFailsafeTimer?.cancel();
     _assistantResumeTimer = Timer(const Duration(seconds: 2), () {
       unawaited(_resumeFromInterruption());
     });
   }
 
   /// 轮询探测：音乐流恢复活跃（false→true）。
-  /// 暂停状态下流不会活跃，此事件仅在助手/导航释放后或我们恢复播放时出现；
-  /// 若此前是助手打断（来电除外），延迟 5s 续播（等助手彻底退出唤醒）。
+  /// 12-10 日志实锤：助手会话期间 isMusicActive 随系统流状态抖动交替，
+  /// 该信号对「助手是否退出」毫无判别力——助手暂停期间一律忽略，
+  /// 恢复只信 assistantIdle / micIdle 探测。
   Future<void> _onMusicStreamBack() async {
     if (_focusMode != 'listen') return;
     if (!_pausedByInterruption) return;
     if (_pausedByCall) {
       LogCollector.instance.i('MusicWatch', '音乐流恢复但来电中 → 等 callEnded');
+      return;
+    }
+    if (_pausedByAssistant) {
+      LogCollector.instance.i(
+        'MusicWatch',
+        '音乐流恢复但助手会话未结束（isMusicActive 抖动）→ 忽略，等 idle 探测',
+      );
       return;
     }
     if (!_playAllowed) return;
@@ -1201,6 +1295,21 @@ class BookPlayer extends ChangeNotifier {
     if (_volumeBeforeDuck > 0) {
       await _player.setVolume(_volumeBeforeDuck);
     }
+  }
+
+  /// 原生探测：导航播报流活跃（usage=NAVIGATION_GUIDANCE）→ 压低音量 30%，
+  /// 播放不中断。音乐/听书两种模式都生效（与 CAN_DUCK 语义一致）。
+  /// 12-10 日志实锤：长安导航播报以 MAY_DUCK 抢焦点，被 duck 方收不到
+  /// 任何焦点事件，播报结束才补发 GAIN——焦点事件对播报全程失明。
+  void _onNavigationStart() {
+    LogCollector.instance.i('Player', '导航播报探测：压低音量，播放不中断');
+    unawaited(_probeDuckStart());
+  }
+
+  /// 原生探测：导航播报静默 3s → 还原音量
+  void _onNavigationEnd() {
+    LogCollector.instance.i('Player', '导航播报结束（静默 3s）：还原音量');
+    unawaited(_probeDuckEnd());
   }
 
   /// 焦点恢复：取消延迟暂停计时器，还原音量，若之前已 pause 则续播
@@ -1234,32 +1343,25 @@ class BookPlayer extends ChangeNotifier {
       );
       return;
     }
-    if (_focusMode == 'listen') {
-      final cs = await AudioFocus.instance.getCallState();
-      if (cs != 'idle') {
-        // 通话还没结束：等 callEnded 事件触发恢复
-        LogCollector.instance.i(
-          'Player',
-          '听书模式：gained 但通话仍进行($cs) → 等 callEnded 恢复',
-        );
-        return;
-      }
-      if (_pausedByAssistant) {
-        // 语音助手：GAIN（助手释放焦点）后再延迟 5s 恢复，
-        // 等助手彻底退出唤醒（不再说话约 5s 自动退出），防连续对话抢焦点
-        LogCollector.instance.i(
-          'Player',
-          '听书模式：语音助手释放焦点，${_assistantExitDelay.inSeconds}s 后恢复播放',
-        );
-        debugPrint(
-          '[BookPlayer] 听书模式：助手退出唤醒，${_assistantExitDelay.inSeconds}s 后恢复',
-        );
-        _assistantResumeTimer?.cancel();
-        _assistantResumeTimer = Timer(_assistantExitDelay, () {
-          unawaited(_resumeFromInterruption());
-        });
-        return;
-      }
+    // 通话检查两模式通用：通话未结束绝不恢复（等 callEnded 事件）
+    final cs = await AudioFocus.instance.getCallState();
+    if (_pausedByCall || cs != 'idle') {
+      LogCollector.instance.i(
+        'Player',
+        'gained 但通话挂起中(_pausedByCall=$_pausedByCall, state=$cs) → 等 callEnded 恢复',
+      );
+      return;
+    }
+    if (_focusMode == 'listen' && _pausedByAssistant) {
+      // 12-10 日志实锤：助手会话期间系统反复补发 GAIN（焦点归还误报），
+      // 与助手是否退出毫无关联——gained 不再触发恢复计时器，恢复只信
+      // assistantIdle / micIdle 探测（usage 轮询）；此处置 90s 兜底。
+      LogCollector.instance.i(
+        'Player',
+        '听书模式：gained 但助手会话未结束（焦点归还误报）→ 等 idle 探测恢复',
+      );
+      _armAssistantFailsafe();
+      return;
     }
     LogCollector.instance.i('Player', '焦点 gained + 被打断 pause 过 → resume()');
     debugPrint('[BookPlayer] 音频焦点恢复，继续播放');
@@ -1268,6 +1370,7 @@ class BookPlayer extends ChangeNotifier {
 
   /// 从打断中恢复播放（清掉来源标记后续播）
   Future<void> _resumeFromInterruption() async {
+    LogCollector.instance.i('Player', '打断挂起恢复 → resume()');
     _pausedByInterruption = false;
     _pausedByCall = false;
     _pausedByAssistant = false;

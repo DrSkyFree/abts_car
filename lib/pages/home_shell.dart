@@ -130,8 +130,8 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               ),
-              // 侧栏右缘：双线缝带（两道竖线夹左深右浅渐变，v6 定稿）
-              const SizedBox(width: 11, child: SidebarSeam()),
+              // 侧栏右缘：8dp 左深右浅渐变缝带（v7 定稿，无竖线）
+              const SizedBox(width: 8, child: SidebarSeam()),
               Expanded(child: content),
             ],
           ),

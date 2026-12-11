@@ -308,7 +308,8 @@ class _PlayerPageState extends State<PlayerPage> {
                                       '${i + 1}',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
                                         color: AppTheme.textSub,
                                       ),
                                     ),
@@ -318,10 +319,10 @@ class _PlayerPageState extends State<PlayerPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: 15,
                           fontWeight: active
                               ? FontWeight.w700
-                              : FontWeight.w400,
+                              : FontWeight.w500,
                           color: active
                               ? AppTheme.accent
                               : (done ? AppTheme.textHint : AppTheme.textMain),
@@ -330,8 +331,9 @@ class _PlayerPageState extends State<PlayerPage> {
                       trailing: Text(
                         c.durationText,
                         style: TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textHint,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textSub,
                         ),
                       ),
                       onTap: () {
