@@ -314,14 +314,26 @@ class BookPlayer extends ChangeNotifier {
     try {
       final p = _player.platform;
       if (p is NativePlayer) {
-        final comp = _loudnessComp ? 'volume=3dB,' : '';
-        final squeeze = _compressorInChain
-            ? 'acompressor=threshold=-10dB:ratio=2:attack=20:release=250:makeup=0,'
-            : '';
-        final chain = '$comp${squeeze}alimiter=limit=0.95:level=false';
+        // FFmpeg 滤镜链在 mpv 里必须用 lavfi=graph 包装；graph 内部的逗号
+        // 是 FFmpeg filter 分隔符，与 mpv af 属性的外层 item 逗号冲突，
+        // 必须用反斜杠转义。
+        // 链顺序：响度补偿(+3dB) → 轻压缩器(仅 >100% 增益时) → 限幅器（兜底）
+        final buffers = <String>[];
+        if (_loudnessComp) buffers.add('volume=3dB');
+        if (_compressorInChain) {
+          buffers.add(
+            'acompressor=threshold=-10dB:ratio=2:attack=20:release=250:makeup=0',
+          );
+        }
+        buffers.add('alimiter=limit=0.95:level=false');
+        // graph 内部逗号 → 反斜杠转义，让 mpv 把整条当成一个 lavfi item
+        final graph = buffers.join(r'\,');
+        final chain = 'lavfi=$graph';
         await p.setProperty('af', chain);
-        // 音质诊断线索：af 链实际生效值（响度补偿/压缩器进出时机）
-        LogCollector.instance.i('Player', 'af 滤镜链 → [$chain]');
+        LogCollector.instance.i(
+          'Player',
+          'af 滤镜链 → [$chain] (共 ${buffers.length} 段)',
+        );
       }
     } catch (e) {
       debugPrint('[BookPlayer] apply audio filters failed: $e');
@@ -376,7 +388,8 @@ class BookPlayer extends ChangeNotifier {
         LogCollector.instance.i(
           'Player',
           '增益 ${(_volumePct * 100).round()}% → 生效 $cur%'
-              '${_loudnessComp ? "（含响度补偿 +3dB）" : "（响度补偿关）"}',
+              '${_loudnessComp ? "；af 链含响度补偿 +3dB" : "；af 链响度补偿关"}'
+              '${_compressorInChain ? "；压缩器启" : ""}',
         );
       }
     } catch (e) {
@@ -1863,6 +1876,14 @@ class BookPlayer extends ChangeNotifier {
       debugPrint('[BookPlayer] 应用未打开，忽略媒体播放指令');
       return false;
     }
+    // 助手会话 / 来电挂起期间，拒绝媒体播放指令（车机助手会在自己说话时下发 play()）
+    if (_pausedByAssistant || _pausedByCall) {
+      LogCollector.instance.w(
+        'Gate',
+        '媒体播放指令被拒：打断挂起中（_pausedByAssistant=$_pausedByAssistant, _pausedByCall=$_pausedByCall）→ 等助手/通话结束自动恢复',
+      );
+      return false;
+    }
     // 二道防线：熄火瞬间 PLAY 早于 SCREEN_OFF 时，原生已把 locked 落盘
     if (await _diskGateLocked()) {
       LogCollector.instance.w(
@@ -1901,8 +1922,13 @@ class BookPlayer extends ChangeNotifier {
   }
 
   Future<void> pause() async {
-    LogCollector.instance.i('Player', 'pause()');
+    LogCollector.instance.i('Player', 'pause()：用户/媒体主动暂停，清除打断挂起标记');
     _pausedByInterruption = false;
+    // 用户/媒体键主动暂停意味着放弃「打断结束自动恢复」，清掉残留标记与定时恢复
+    _pausedByAssistant = false;
+    _pausedByCall = false;
+    _assistantResumeTimer?.cancel();
+    _assistantFailsafeTimer?.cancel();
     await _player.pause();
     unawaited(AudioFocus.instance.abandon());
     _pushState(force: true);
