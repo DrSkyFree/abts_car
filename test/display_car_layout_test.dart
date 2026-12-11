@@ -207,4 +207,98 @@ void main() {
       expect(await colsAt(tester, const Size(390, 844)), 3);
     });
   });
+
+  group('分辨率智能适配（对齐 core-density-adapter 模块）', () {
+    test('DisplayProfile.detect：短边定档位、方向与超宽判定', () {
+      final p1 = DisplayProfile.detect(1920, 720);
+      expect(p1.tier, DisplayTier.tier720p);
+      expect(p1.isPortrait, isFalse);
+      expect(p1.isUltrawide, isTrue);
+      expect(p1.label, contains('16:6'));
+
+      final p2 = DisplayProfile.detect(1080, 1920);
+      expect(p2.tier, DisplayTier.tier1080p);
+      expect(p2.isPortrait, isTrue);
+      expect(p2.isUltrawide, isFalse);
+
+      expect(DisplayProfile.detect(3840, 2160).tier, DisplayTier.tier4k);
+      expect(DisplayProfile.detect(2560, 1600).tier, DisplayTier.tier2_8k);
+      expect(DisplayProfile.detect(2880, 1800).tier, DisplayTier.tier3k);
+    });
+
+    test('横屏 1080P 车机：1920x1080 上系数钳到车机上限 1.6', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ds.setDevice(DeviceProfile.car);
+      await ds.setAutoResolution(true);
+      // dpr=1 时逻辑=物理，min(1920/960, 1080/540)=2.0 → 钳到 1.6
+      expect(ds.adaptScaleFor(const Size(1920, 1080)), 1.6);
+    });
+
+    test('竖屏 1080P：1080x1920 按竖屏基准 540x960 推导', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ds.setDevice(DeviceProfile.phone);
+      await ds.setAutoResolution(true);
+      // min(1080/540, 1920/960) = 2.0 → 手机钳制 1.48
+      expect(ds.adaptScaleFor(const Size(1080, 1920)), 1.48);
+    });
+
+    test('720P 横屏 1280x720：min(1280/960, 720/540) = 1.33', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ds.setDevice(DeviceProfile.phone);
+      await ds.setAutoResolution(true);
+      expect(
+        ds.adaptScaleFor(const Size(1280, 720)),
+        closeTo(1280 / 960, 0.001),
+      );
+    });
+
+    test('档位感知上限：2.8K 级 1.6、3K 级 1.7', () {
+      expect(DisplaySettings.tierScaleMax(DisplayTier.tier2_8k), 1.6);
+      expect(DisplaySettings.tierScaleMax(DisplayTier.tier3k), 1.7);
+      expect(
+        DisplaySettings.tierScaleMax(DisplayTier.tier1080p),
+        DisplaySettings.adaptMaxScale,
+      );
+    });
+
+    test('关闭适配时恒为 1.0，开启后与缩放滑杆互补叠加', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ds.setDevice(DeviceProfile.phone);
+      await ds.setAutoResolution(false);
+      expect(ds.adaptScaleFor(const Size(1920, 1080)), 1.0);
+      expect(ds.effectiveZoomFor(const Size(1920, 1080)), 1.0);
+
+      await ds.setAutoResolution(true);
+      // 适配 1.48 × 滑杆 1.0，合成后钳制在 0.45~2.0
+      expect(ds.effectiveZoomFor(const Size(1920, 1080)), 1.48);
+      await ds.setScale(1.4);
+      expect(ds.effectiveZoomFor(const Size(1920, 1080)), 2.0);
+    });
+
+    test('安全区先行扣除：顶边距 7% 车机屏先扣边距再算 scale', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ds.setDevice(DeviceProfile.car);
+      await ds.setAutoResolution(true);
+      // 1920x720 扣顶边距 50.4 → 高 669.6
+      // min(1920/960, 669.6/540)=1.24 → 车机钳制区间 0.6~1.6 内不截断
+      expect(
+        ds.adaptScaleFor(const Size(1920, 720)),
+        closeTo(669.6 / 540, 0.001),
+      );
+    });
+
+    testWidgets('profileSummaryFor：dpr 还原物理像素定档位，输出摘要', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await ds.setDevice(DeviceProfile.phone);
+      await ds.setAutoResolution(true);
+      // 逻辑 1280x720 × dpr 2 = 物理 2560x1440 → 1440P 横屏 16:9
+      tester.view.physicalSize = const Size(2560, 1440);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+      final summary = ds.profileSummaryFor(
+        tester.view.physicalSize / tester.view.devicePixelRatio,
+      );
+      expect(summary, '1440P 横屏 16:9 · 1.33×');
+    });
+  });
 }

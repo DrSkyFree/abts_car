@@ -25,6 +25,114 @@ enum DeviceProfile {
   };
 }
 
+/// 分辨率档位：按物理像素短边判定，与系统上报的 density 无关——
+/// 车机 ROM 上报的 density 极不统一（1.0 / 1.5 / 2.0 / 2.75 都见过），
+/// 用物理像素判定档位才稳。
+enum DisplayTier {
+  tier480p('480P'),
+  tier720p('720P'),
+  tier1080p('1080P'),
+  tier1440p('1440P'),
+  tier2_8k('2.8K 级'),
+  tier3k('3K 级'),
+  tier4k('4K'),
+  tierUnknown('未知');
+
+  final String label;
+  const DisplayTier(this.label);
+}
+
+/// 屏幕画像：档位 + 方向 + 宽高比（对齐模块 DisplayProfile），
+/// 供档位感知钳制与设置页摘要使用。
+class DisplayProfile {
+  final DisplayTier tier;
+
+  /// 物理高 > 物理宽
+  final bool isPortrait;
+
+  /// 宽高比 ≥ 2.0（贯穿式 / 超宽车机，如 1920×720 双联屏）
+  final bool isUltrawide;
+
+  /// 物理宽高比
+  final double aspectRatio;
+
+  const DisplayProfile({
+    required this.tier,
+    required this.isPortrait,
+    required this.isUltrawide,
+    required this.aspectRatio,
+  });
+
+  /// 从物理像素判定屏幕画像（短边定档位）
+  factory DisplayProfile.detect(double physicalW, double physicalH) {
+    final w = physicalW <= 0 ? 1.0 : physicalW;
+    final h = physicalH <= 0 ? 1.0 : physicalH;
+    final shortSide = math.min(w, h);
+    final aspect = w / h;
+    final tier = switch (shortSide) {
+      <= 480 => DisplayTier.tier480p,
+      <= 720 => DisplayTier.tier720p,
+      <= 1080 => DisplayTier.tier1080p,
+      <= 1440 => DisplayTier.tier1440p,
+      <= 1600 => DisplayTier.tier2_8k,
+      <= 1800 => DisplayTier.tier3k,
+      <= 2160 => DisplayTier.tier4k,
+      _ => DisplayTier.tierUnknown,
+    };
+    return DisplayProfile(
+      tier: tier,
+      isPortrait: h > w,
+      isUltrawide: aspect >= 2.0,
+      aspectRatio: aspect,
+    );
+  }
+
+  /// 从逻辑尺寸推导：乘设备像素比还原物理像素后再判定
+  factory DisplayProfile.fromLogical(Size logical) {
+    final dpr =
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .implicitView
+            ?.devicePixelRatio ??
+        1.0;
+    return DisplayProfile.detect(logical.width * dpr, logical.height * dpr);
+  }
+
+  /// 人类可读摘要，如 "1080P 横屏 16:9"
+  String get label {
+    final dir = isPortrait ? '竖屏' : '横屏';
+    final parts = [
+      tier.label,
+      if (isUltrawide) '超宽',
+      dir,
+      _formatRatio(aspectRatio),
+    ];
+    return parts.join(' ');
+  }
+
+  /// 常见比例直接给整数比（含 16:6 双联屏），其余保留两位小数
+  static String _formatRatio(double ratio) {
+    const candidates = [
+      (16, 9),
+      (9, 16),
+      (4, 3),
+      (3, 4),
+      (16, 10),
+      (10, 16),
+      (21, 9),
+      (9, 21),
+      (16, 6),
+      (2, 1),
+      (1, 2),
+    ];
+    for (final (w, h) in candidates) {
+      if ((ratio - w / h).abs() < 0.02) return '$w:$h';
+    }
+    return '${ratio.toStringAsFixed(2)}:1';
+  }
+}
+
 /// 屏幕显示设置：使用设备、整体缩放、字号、封面尺寸与四周边距。
 ///
 /// 车机中控常见问题：系统状态栏/底栏是画在应用之上的覆盖层，应用拿不到
@@ -67,14 +175,20 @@ class DisplaySettings extends ChangeNotifier {
   static const double carCoverBase = 1.53;
   static const double maxMargin = 30;
 
-  // ---- 分辨率智能适配（移植 LMPlayer 方案）----
-  // 设计基准：1080p@2x 的逻辑画布 960×540dp。
-  // densityScale = clamp(min(宽dp/960, 高dp/540), 0.64, 1.48)，运行时把
-  // 任意分辨率/密度归一化到等效画布：720p 元素不至于遮挡、4K 不至于过小。
+  // ---- 分辨率智能适配（对齐 Car-Music/core-density-adapter 模块）----
+  // 运行时重算密度，把任意分辨率归一化到等效设计画布：720p 元素不至于
+  // 遮挡、4K 不至于过小。横竖屏各有一套基准（车机竖装中控极常见），
+  // 可用画布先扣安全区（边距/常驻状态栏）再算 scale。
   static const double adaptBaseW = 960;
   static const double adaptBaseH = 540;
+  static const double adaptPortraitBaseW = 540;
+  static const double adaptPortraitBaseH = 960;
+
+  // 钳制区间：手机默认 0.64~1.48；车机预设放宽为 0.6~1.6（模块 CAR_* 预设）
   static const double adaptMinScale = 0.64;
   static const double adaptMaxScale = 1.48;
+  static const double carAdaptMinScale = 0.6;
+  static const double carAdaptMaxScale = 1.6;
 
   // 「缩放」滑杆（0.7~1.4）与智能适配系数（0.64~1.48）互补叠加，
   // 合成后的总缩放再钳制一次，防止两个极值相乘把布局推崩。
@@ -326,17 +440,43 @@ class DisplaySettings extends ChangeNotifier {
     await sp.setBool(_kAutoResolution, _autoResolution);
   }
 
-  /// 分辨率智能适配系数：以 960×540dp 设计基准归一化当前屏幕
-  /// （min 取更受限的边；钳制 0.64~1.48 保证极端屏不过分畸变）
-  double adaptScaleFor(Size physical) {
+  /// 分辨率智能适配系数（对齐模块 AdaptAlgorithm.compute ④）：
+  /// 1. 安全区先行扣除：可用画布 = 屏幕 − 边距（车机边距承担避让角色）
+  /// 2. 横竖屏双基准：按可用画布方向自动选 960×540 / 540×960，
+  ///    竖装中控不再被横屏基准的"高度维"主导而比例失真
+  /// 3. 档位感知上限：短边物理像素定档（2.8K → 1.6、3K → 1.7），
+  ///    高密屏上界面不至于被钳得过小
+  double adaptScaleFor(Size size) {
     if (!_autoResolution) return 1.0;
-    final w = physical.width <= 0 ? 1.0 : physical.width;
-    final h = physical.height <= 0 ? 1.0 : physical.height;
-    return (math.min(
-      w / adaptBaseW,
-      h / adaptBaseH,
-    )).clamp(adaptMinScale, adaptMaxScale).toDouble();
+    final profile = DisplayProfile.fromLogical(size);
+    final insets = insetsFor(size);
+    final usableW = (size.width - insets.horizontal).clamp(1.0, size.width);
+    final usableH = (size.height - insets.vertical).clamp(1.0, size.height);
+    final designW = profile.isPortrait ? adaptPortraitBaseW : adaptBaseW;
+    final designH = profile.isPortrait ? adaptPortraitBaseH : adaptBaseH;
+    final upper = math.max(_adaptScaleMax, tierScaleMax(profile.tier));
+    final raw = math.min(usableW / designW, usableH / designH);
+    return raw.clamp(_adaptScaleMin, upper).toDouble();
   }
+
+  /// 档位感知的 scaleMax：2.8K → 1.6、3K → 1.7，其余由设备预设兜底
+  /// （对齐模块 AdaptAlgorithm.tierScaleMax）
+  static double tierScaleMax(DisplayTier tier) => switch (tier) {
+    DisplayTier.tier2_8k => 1.6,
+    DisplayTier.tier3k => 1.7,
+    _ => adaptMaxScale,
+  };
+
+  /// 缩放上下限随设备预设：车机 0.6~1.6（模块 CAR_* 预设），手机 0.64~1.48
+  double get _adaptScaleMin =>
+      _device == DeviceProfile.car ? carAdaptMinScale : adaptMinScale;
+  double get _adaptScaleMax =>
+      _device == DeviceProfile.car ? carAdaptMaxScale : adaptMaxScale;
+
+  /// 设置页摘要：屏幕画像 + 当前生效适配系数，如 "720P 横屏 16:6 · 1.24×"
+  String profileSummaryFor(Size size) =>
+      '${DisplayProfile.fromLogical(size).label} · '
+      '${adaptScaleFor(size).toStringAsFixed(2)}×';
 
   /// 实际生效的总缩放 = 用户「缩放」滑杆 × 智能适配系数。
   /// 两者互补叠加（滑杆管个人偏好微调，适配管分辨率归一化），
