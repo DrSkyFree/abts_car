@@ -1846,6 +1846,15 @@ class BookPlayer extends ChangeNotifier {
 
   Future<void> resume() async {
     LogCollector.instance.i('Player', 'resume()');
+    // 助手会话 / 来电挂起期间，拒绝 UI 直接触发的 resume（车机助手会在自己说话时下发 play()）
+    if (_pausedByAssistant || _pausedByCall) {
+      LogCollector.instance.w(
+        'Gate',
+        'UI resume() 被拒：打断挂起中（_pausedByAssistant=$_pausedByAssistant, _pausedByCall=$_pausedByCall）→ 等助手/通话结束自动恢复',
+      );
+      notifyListeners();
+      return;
+    }
     _pausedByInterruption = false;
     await _restoreVolumeIfDucked();
     // 音源确实不在了（重连彻底失败）时重新载入当前章节再播。

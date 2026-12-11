@@ -101,6 +101,7 @@ class _ShelfResumeButtonState extends State<ShelfResumeButton>
                       width: size,
                       height: size,
                       borderRadius: BorderRadius.circular(size / 2),
+                      fit: BoxFit.cover,
                     ),
                   ),
                 ),

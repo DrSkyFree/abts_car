@@ -132,14 +132,54 @@ class _BookGridItemState extends State<BookGridItem> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Stack(
-                key: _coverKey,
-                fit: StackFit.expand,
-                children: [
-                  BookCover(url: book.pic),
-                  if (widget.badge != null)
-                    Positioned(bottom: 6, right: 6, child: widget.badge!),
-                ],
+              // 外层柔和投影
+              child: Container(
+                decoration: BoxDecoration(
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 12,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  key: _coverKey,
+                  clipBehavior: Clip.none,
+                  children: [
+                    // 层1：书口（右侧书页侧面，CustomPainter 画米白纹理）
+                    Positioned(
+                      right: -6,
+                      top: 6,
+                      bottom: 6,
+                      width: 8,
+                      child: CustomPaint(painter: _PagesEdgePainter()),
+                    ),
+                    // 层2：封面本体（不对称圆角暗示书脊方向在左，边缘光影用 CustomPaint）
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(3),
+                          bottomLeft: Radius.circular(3),
+                          topRight: Radius.circular(7),
+                          bottomRight: Radius.circular(7),
+                        ),
+                        child: Stack(
+                          children: [
+                            BookCover(
+                              url: book.pic,
+                              borderRadius: BorderRadius.zero,
+                            ),
+                            CustomPaint(painter: _BookEdgeShadePainter()),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // 进度角标（保持原位）
+                    if (widget.badge != null)
+                      Positioned(bottom: 6, right: 6, child: widget.badge!),
+                  ],
+                ),
               ),
             ),
             // 封面-文字、标题-作者间距随封面尺寸系数自适应（8~12 / 4~6）
@@ -149,7 +189,7 @@ class _BookGridItemState extends State<BookGridItem> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 height: 1.25,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.textMain,
@@ -170,7 +210,7 @@ class _BookGridItemState extends State<BookGridItem> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: FontWeight.w500,
                 color: AppTheme.textMain.withValues(alpha: 0.72),
               ),
@@ -241,7 +281,7 @@ class _BookListTileState extends State<BookListTile> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppTheme.textMain,
                       ),
@@ -261,7 +301,7 @@ class _BookListTileState extends State<BookListTile> {
                           widget.subtitle ??
                               '${book.pages} 章 · ${book.durationText}',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11,
                             color: AppTheme.textSub,
                           ),
                         ),
@@ -284,6 +324,100 @@ class _BookListTileState extends State<BookListTile> {
       ),
     );
   }
+}
+
+/// 书口（右侧书页侧面）：CustomPainter 画米白底色 + 层层水平细线，
+/// 模拟实体书翻书时露出的书页堆叠纹理。右边再加一条暗边，
+/// 暗示封面压在书页上的光影。
+class _PagesEdgePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 底色：米白渐变（上亮下稍暗，书页厚度暗示）
+    final bgPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: const [Color(0xFFF4EFE4), Color(0xFFE0D8C0)],
+      ).createShader(Offset.zero & size)
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(Offset.zero & size, bgPaint);
+
+    // 右侧暗边（封面压过来的阴影）
+    final rightShadow = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: const [Color(0x00000000), Color(0x33000000)],
+      ).createShader(Rect.fromLTWH(size.width - 4, 0, 4, size.height))
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(
+      Rect.fromLTWH(size.width - 4, 0, 4, size.height),
+      rightShadow,
+    );
+
+    // 书页纹理：每 2px 一条浅灰细线，模拟层层纸张
+    final linePaint = Paint()
+      ..color = const Color(0x20000000)
+      ..strokeWidth = 1;
+    for (double y = 1; y < size.height; y += 2) {
+      canvas.drawLine(Offset(0, y), Offset(size.width - 2, y), linePaint);
+    }
+
+    // 左侧高光（封面边缘压到书页上，有一条亮边）
+    final hiPaint = Paint()
+      ..color = const Color(0x40FFFFFF)
+      ..strokeWidth = 1;
+    canvas.drawLine(const Offset(0, 0), Offset(0, size.height), hiPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// 封面边缘光影：替代已删除的 inset BoxShadow。
+///
+/// - 左上亮线（1px 半透明白，高光暗示光照来自左上）
+/// - 右侧暗线（1px 半透明黑，封面右边缘的阴影过渡）
+/// - 底部半透明黑带（从上到下 alpha 0 → 0.35，厚度暗示封面厚度）
+class _BookEdgeShadePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 左上亮线
+    final hiPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.12)
+      ..strokeWidth = 1;
+    canvas.drawLine(const Offset(0, 0), Offset(0, size.height), hiPaint);
+    canvas.drawLine(const Offset(0, 0), Offset(size.width, 0), hiPaint);
+
+    // 右侧暗线
+    final rightPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.25)
+      ..strokeWidth = 1;
+    canvas.drawLine(
+      Offset(size.width, 0),
+      Offset(size.width, size.height),
+      rightPaint,
+    );
+
+    // 底部厚度黑带（渐变 0 → 0.35）
+    final bottomPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.black.withValues(alpha: 0),
+          Colors.black.withValues(alpha: 0.35),
+        ],
+      ).createShader(Rect.fromLTWH(0, size.height - 3, size.width, 3))
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height - 3, size.width, 3),
+      bottomPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// 播放量标签（放在封面角落）
