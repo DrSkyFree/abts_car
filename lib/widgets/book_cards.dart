@@ -132,14 +132,27 @@ class _BookGridItemState extends State<BookGridItem> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              // 外层柔和投影
+              // 边缘柔和投影：小偏移 + 大模糊，紧贴书缘形成「浮起」立体感。
+              // 日间底层亮 → 用较深阴影拉开对比；夜间底层暗 → 降低透明度、
+              // 收紧模糊，避免糊成一片黑，同时保持边缘可辨。
               child: Container(
                 decoration: BoxDecoration(
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      blurRadius: 12,
-                      offset: const Offset(0, 6),
+                      color: Colors.black.withValues(
+                        alpha: AppTheme.isDark ? 0.55 : 0.30,
+                      ),
+                      blurRadius: AppTheme.isDark ? 8 : 14,
+                      offset: const Offset(0, 3),
+                      spreadRadius: AppTheme.isDark ? -1 : 0,
+                    ),
+                    // 第二层更紧贴的暗晕，勾出书籍边缘轮廓（日夜均可辨）
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: AppTheme.isDark ? 0.40 : 0.18,
+                      ),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
                     ),
                   ],
                 ),
@@ -386,39 +399,63 @@ class _PagesEdgePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// 封面边缘光影：替代已删除的 inset BoxShadow。
+/// 封面边缘光影：柔和渐变过渡，不做硬线条（v1.4.65 收敛）。
 ///
-/// - 左上亮线（1px 半透明白，高光暗示光照来自左上）
-/// - 右侧暗线（1px 半透明黑，封面右边缘的阴影过渡）
-/// - 底部半透明黑带（从上到下 alpha 0 → 0.35，厚度暗示封面厚度）
+/// - 左/上边缘 2dp 白色渐变高光（光照来自左上，柔和过渡）
+/// - 右/下边缘 2~3dp 黑色渐变暗晕（厚度暗示，与外层投影衔接）
 class _BookEdgeShadePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    // 左上亮线
-    final hiPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.12)
-      ..strokeWidth = 1;
-    canvas.drawLine(const Offset(0, 0), Offset(0, size.height), hiPaint);
-    canvas.drawLine(const Offset(0, 0), Offset(size.width, 0), hiPaint);
+    // 左缘高光：白 0.18 → 0 的 2dp 渐变
+    final leftHi = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.18),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, 2, size.height))
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(Rect.fromLTWH(0, 0, 2, size.height), leftHi);
 
-    // 右侧暗线
-    final rightPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.25)
-      ..strokeWidth = 1;
-    canvas.drawLine(
-      Offset(size.width, 0),
-      Offset(size.width, size.height),
-      rightPaint,
+    // 顶缘高光：同款横向渐变
+    final topHi = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: 0.18),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, 2))
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, 2), topHi);
+
+    // 右缘暗晕：黑 0 → 0.30 的 2dp 渐变（衔接书口厚度）
+    final rightShade = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Colors.black.withValues(alpha: 0),
+          Colors.black.withValues(alpha: 0.30),
+        ],
+      ).createShader(Rect.fromLTWH(size.width - 2, 0, 2, size.height))
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(
+      Rect.fromLTWH(size.width - 2, 0, 2, size.height),
+      rightShade,
     );
 
-    // 底部厚度黑带（渐变 0 → 0.35）
+    // 底缘暗晕：黑 0 → 0.30 的 3dp 渐变
     final bottomPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
           Colors.black.withValues(alpha: 0),
-          Colors.black.withValues(alpha: 0.35),
+          Colors.black.withValues(alpha: 0.30),
         ],
       ).createShader(Rect.fromLTWH(0, size.height - 3, size.width, 3))
       ..style = PaintingStyle.fill;
