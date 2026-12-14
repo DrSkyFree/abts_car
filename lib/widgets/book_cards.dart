@@ -147,16 +147,23 @@ class _BookGridItemState extends State<BookGridItem> {
                   key: _coverKey,
                   clipBehavior: Clip.none,
                   children: [
-                    // 层1：书口（右侧书页侧面，CustomPainter 画米白纹理）
+                    // 层1：书口（书页厚度）。完全藏在封面之下，仅右缘露出
+                    // 3dp 一条纸色厚度，不突出于封面之外（v1.4.64 简化）。
+                    // 投影由外层 Container 的 BoxShadow 承担「浮起」感。
                     Positioned(
-                      right: -6,
-                      top: 6,
-                      bottom: 6,
-                      width: 8,
+                      right: 0,
+                      top: 3,
+                      bottom: 3,
+                      width: 6,
                       child: CustomPaint(painter: _PagesEdgePainter()),
                     ),
-                    // 层2：封面本体（不对称圆角暗示书脊方向在左，边缘光影用 CustomPaint）
-                    Positioned.fill(
+                    // 层2：封面本体，右缘略收进（露出下方书口 3dp 厚度），
+                    // 不对称圆角暗示书脊方向在左，边缘光影用 CustomPaint
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: 0,
+                      right: 3,
                       child: ClipRRect(
                         borderRadius: const BorderRadius.only(
                           topLeft: Radius.circular(3),
@@ -165,12 +172,17 @@ class _BookGridItemState extends State<BookGridItem> {
                           bottomRight: Radius.circular(7),
                         ),
                         child: Stack(
+                          // 必须 expand：loose fit 下封面图按原始宽高比只占
+                          // 顶部，下半截露出灰色占位（实车截图 bug）
+                          fit: StackFit.expand,
                           children: [
                             BookCover(
                               url: book.pic,
                               borderRadius: BorderRadius.zero,
-                              // 书架立体封面：默认 fill 拉伸填满（不裁剪、
-                              // 无底色），封面区域随缩放设置联动
+                              // 立体封面 fill 拉伸填满：按封面区域当前宽高比
+                              // 决定拉伸方向（区域偏扁→上下拉伸补齐、区域偏
+                              // 窄→左右拉伸补齐），不裁剪、无底色；区域尺寸
+                              // 随界面缩放与封面缩放设置联动
                               fit: BoxFit.fill,
                             ),
                             CustomPaint(painter: _BookEdgeShadePainter()),
@@ -329,9 +341,8 @@ class _BookListTileState extends State<BookListTile> {
   }
 }
 
-/// 书口（右侧书页侧面）：CustomPainter 画书页底色 + 层层水平细线，
-/// 模拟实体书翻书时露出的书页堆叠纹理。右边再加一条暗边，
-/// 暗示封面压在书页上的光影。
+/// 书口（书页厚度）：CustomPainter 画书页底色 + 层层水平细线，
+/// 只在封面右缘露出一条薄厚度（藏在封面之下，不突出）。
 ///
 /// 底色随日夜间主题切换：日间冷灰纸色（贴近 surfaceHigh #DDE8FA），
 /// 夜间深蓝灰纸色（贴近 surfaceHigh #102448），保证与背景协调。
@@ -360,22 +371,8 @@ class _PagesEdgePainter extends CustomPainter {
           ? const Color(0x2AFFFFFF)
           : const Color(0x20000000)
       ..strokeWidth = 1;
-
-    // 右侧暗边（封面压过来的阴影）
-    final rightShadow = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: const [Color(0x00000000), Color(0x33000000)],
-      ).createShader(Rect.fromLTWH(size.width - 4, 0, 4, size.height))
-      ..style = PaintingStyle.fill;
-    canvas.drawRect(
-      Rect.fromLTWH(size.width - 4, 0, 4, size.height),
-      rightShadow,
-    );
-
     for (double y = 1; y < size.height; y += 2) {
-      canvas.drawLine(Offset(0, y), Offset(size.width - 2, y), linePaint);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
     }
 
     // 左侧高光（封面边缘压到书页上，有一条亮边）
