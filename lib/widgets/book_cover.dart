@@ -9,9 +9,10 @@ import '../models/book.dart';
 
 /// 圆角封面图（带占位/失败态）
 ///
-/// [fit] 默认 [BoxFit.contain]：完整显示封面，四周留白由同一张封面做
-/// 「模糊放大的半透明背景」填充，避免空洞感。其他 fit（如 cover）走
-/// 原逻辑直接裁剪填满。
+/// [fit] 默认 [BoxFit.fill]：自适应拉伸填满，不裁剪、无底色填充；
+/// 封面区域尺寸随系统缩放与封面缩放设置联动，图像随之缩放。
+/// 播放页显式传 [BoxFit.cover]（唯一裁剪例外）；contain 分支保留
+/// 模糊底填充逻辑备用。
 class BookCover extends StatelessWidget {
   final String url;
   final double? width;
@@ -25,7 +26,7 @@ class BookCover extends StatelessWidget {
     this.width,
     this.height,
     this.borderRadius = const BorderRadius.all(Radius.circular(10)),
-    this.fit = BoxFit.contain,
+    this.fit = BoxFit.fill,
   });
 
   /// 归一化封面地址：强制 https（http 图源会被 Android 拦截，造成封面空白）
@@ -79,7 +80,7 @@ class BookCover extends StatelessWidget {
         ),
       );
     }
-    // cover / fill / 其他：直接裁剪填满
+    // cover / fill / 其他：直接按 fit 渲染（fill 拉伸填满，cover 裁剪填满）
     return ClipRRect(
       borderRadius: radius,
       child: CachedNetworkImage(

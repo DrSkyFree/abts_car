@@ -169,6 +169,9 @@ class _BookGridItemState extends State<BookGridItem> {
                             BookCover(
                               url: book.pic,
                               borderRadius: BorderRadius.zero,
+                              // 书架立体封面：默认 fill 拉伸填满（不裁剪、
+                              // 无底色），封面区域随缩放设置联动
+                              fit: BoxFit.fill,
                             ),
                             CustomPaint(painter: _BookEdgeShadePainter()),
                           ],
@@ -326,21 +329,37 @@ class _BookListTileState extends State<BookListTile> {
   }
 }
 
-/// 书口（右侧书页侧面）：CustomPainter 画米白底色 + 层层水平细线，
+/// 书口（右侧书页侧面）：CustomPainter 画书页底色 + 层层水平细线，
 /// 模拟实体书翻书时露出的书页堆叠纹理。右边再加一条暗边，
 /// 暗示封面压在书页上的光影。
+///
+/// 底色随日夜间主题切换：日间冷灰纸色（贴近 surfaceHigh #DDE8FA），
+/// 夜间深蓝灰纸色（贴近 surfaceHigh #102448），保证与背景协调。
 class _PagesEdgePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    // 底色：米白渐变（上亮下稍暗，书页厚度暗示）
+    // 底色：随主题的纸色渐变（上亮下稍暗，书页厚度暗示）
+    final pageTop = AppTheme.isDark
+        ? const Color(0xFF22355C)
+        : const Color(0xFFE4EAF4);
+    final pageBottom = AppTheme.isDark
+        ? const Color(0xFF12224A)
+        : const Color(0xFFC3CFDF);
     final bgPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: const [Color(0xFFF4EFE4), Color(0xFFE0D8C0)],
+        colors: [pageTop, pageBottom],
       ).createShader(Offset.zero & size)
       ..style = PaintingStyle.fill;
     canvas.drawRect(Offset.zero & size, bgPaint);
+
+    // 书页纹理：每 2px 一条细线，模拟层层纸张（夜间用浅线保证可见）
+    final linePaint = Paint()
+      ..color = AppTheme.isDark
+          ? const Color(0x2AFFFFFF)
+          : const Color(0x20000000)
+      ..strokeWidth = 1;
 
     // 右侧暗边（封面压过来的阴影）
     final rightShadow = Paint()
@@ -355,10 +374,6 @@ class _PagesEdgePainter extends CustomPainter {
       rightShadow,
     );
 
-    // 书页纹理：每 2px 一条浅灰细线，模拟层层纸张
-    final linePaint = Paint()
-      ..color = const Color(0x20000000)
-      ..strokeWidth = 1;
     for (double y = 1; y < size.height; y += 2) {
       canvas.drawLine(Offset(0, y), Offset(size.width - 2, y), linePaint);
     }

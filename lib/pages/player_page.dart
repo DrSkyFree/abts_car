@@ -371,16 +371,19 @@ class _PlayerPageState extends State<PlayerPage> {
             aspectRatio: 1,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                // 车机横屏：圆形封面（恢复 v1.4.39 设计，BoxFit.contain 完整
-                // 缩放无裁剪、无遮罩）；竖屏方形维持 24 固定圆角
+                // 车机横屏：圆形封面；竖屏方形维持 24 固定圆角。
+                // 播放页保持 cover 裁剪填满（唯一例外），其余页面均为 fill 拉伸。
                 final content = Stack(
                   fit: StackFit.expand,
                   children: [
                     circle
-                        ? ClipOval(child: BookCover(url: book.pic))
+                        ? ClipOval(
+                            child: BookCover(url: book.pic, fit: BoxFit.cover),
+                          )
                         : BookCover(
                             url: book.pic,
                             borderRadius: BorderRadius.circular(24),
+                            fit: BoxFit.cover,
                           ),
                     if (player.loading)
                       Container(
