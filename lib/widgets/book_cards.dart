@@ -132,26 +132,43 @@ class _BookGridItemState extends State<BookGridItem> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              // 边缘柔和投影：小偏移 + 大模糊，紧贴书缘形成「浮起」立体感。
-              // 日间底层亮 → 用较深阴影拉开对比；夜间底层暗 → 降低透明度、
-              // 收紧模糊，避免糊成一片黑，同时保持边缘可辨。
+              // 悬浮立体感：三层阴影（远影拉开悬浮落差 + 中影过渡 + 贴边暗晕勾轮廓）。
+              // 阴影形状跟随封面不对称圆角（左 3dp / 右 7dp），不再出现直角阴影
+              // 探出圆角之外。日间底层亮 → 阴影较深拉开对比；夜间底层暗 → 提高
+              // 不透明度、收紧模糊，避免糊成一片黑，同时保持边缘清晰可辨。
               child: Container(
                 decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(3),
+                    bottomLeft: Radius.circular(3),
+                    topRight: Radius.circular(7),
+                    bottomRight: Radius.circular(7),
+                  ),
                   boxShadow: [
+                    // 远影：偏移大、模糊大 → 封面明显浮起
                     BoxShadow(
                       color: Colors.black.withValues(
-                        alpha: AppTheme.isDark ? 0.55 : 0.30,
+                        alpha: AppTheme.isDark ? 0.59 : 0.33,
                       ),
-                      blurRadius: AppTheme.isDark ? 8 : 14,
+                      blurRadius: AppTheme.isDark ? 16 : 22,
+                      offset: const Offset(0, 8),
+                      spreadRadius: AppTheme.isDark ? -2 : -1,
+                    ),
+                    // 中影：衔接远影与贴边暗晕
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: AppTheme.isDark ? 0.47 : 0.24,
+                      ),
+                      blurRadius: AppTheme.isDark ? 8 : 10,
                       offset: const Offset(0, 3),
                       spreadRadius: AppTheme.isDark ? -1 : 0,
                     ),
-                    // 第二层更紧贴的暗晕，勾出书籍边缘轮廓（日夜均可辨）
+                    // 贴边暗晕：紧贴书缘，勾出书籍边缘轮廓（日夜均可辨）
                     BoxShadow(
                       color: Colors.black.withValues(
-                        alpha: AppTheme.isDark ? 0.40 : 0.18,
+                        alpha: AppTheme.isDark ? 0.59 : 0.35,
                       ),
-                      blurRadius: 3,
+                      blurRadius: 5,
                       offset: const Offset(0, 1),
                     ),
                   ],
@@ -160,23 +177,9 @@ class _BookGridItemState extends State<BookGridItem> {
                   key: _coverKey,
                   clipBehavior: Clip.none,
                   children: [
-                    // 层1：书口（书页厚度）。完全藏在封面之下，仅右缘露出
-                    // 3dp 一条纸色厚度，不突出于封面之外（v1.4.64 简化）。
-                    // 投影由外层 Container 的 BoxShadow 承担「浮起」感。
-                    Positioned(
-                      right: 0,
-                      top: 3,
-                      bottom: 3,
-                      width: 6,
-                      child: CustomPaint(painter: _PagesEdgePainter()),
-                    ),
-                    // 层2：封面本体，右缘略收进（露出下方书口 3dp 厚度），
+                    // 封面本体：占满整个封面区域，不做右侧开口；
                     // 不对称圆角暗示书脊方向在左，边缘光影用 CustomPaint
-                    Positioned(
-                      top: 0,
-                      bottom: 0,
-                      left: 0,
-                      right: 3,
+                    Positioned.fill(
                       child: ClipRRect(
                         borderRadius: const BorderRadius.only(
                           topLeft: Radius.circular(3),
@@ -352,51 +355,6 @@ class _BookListTileState extends State<BookListTile> {
       ),
     );
   }
-}
-
-/// 书口（书页厚度）：CustomPainter 画书页底色 + 层层水平细线，
-/// 只在封面右缘露出一条薄厚度（藏在封面之下，不突出）。
-///
-/// 底色随日夜间主题切换：日间冷灰纸色（贴近 surfaceHigh #DDE8FA），
-/// 夜间深蓝灰纸色（贴近 surfaceHigh #102448），保证与背景协调。
-class _PagesEdgePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    // 底色：随主题的纸色渐变（上亮下稍暗，书页厚度暗示）
-    final pageTop = AppTheme.isDark
-        ? const Color(0xFF22355C)
-        : const Color(0xFFE4EAF4);
-    final pageBottom = AppTheme.isDark
-        ? const Color(0xFF12224A)
-        : const Color(0xFFC3CFDF);
-    final bgPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [pageTop, pageBottom],
-      ).createShader(Offset.zero & size)
-      ..style = PaintingStyle.fill;
-    canvas.drawRect(Offset.zero & size, bgPaint);
-
-    // 书页纹理：每 2px 一条细线，模拟层层纸张（夜间用浅线保证可见）
-    final linePaint = Paint()
-      ..color = AppTheme.isDark
-          ? const Color(0x2AFFFFFF)
-          : const Color(0x20000000)
-      ..strokeWidth = 1;
-    for (double y = 1; y < size.height; y += 2) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-    }
-
-    // 左侧高光（封面边缘压到书页上，有一条亮边）
-    final hiPaint = Paint()
-      ..color = const Color(0x40FFFFFF)
-      ..strokeWidth = 1;
-    canvas.drawLine(const Offset(0, 0), Offset(0, size.height), hiPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// 封面边缘光影：柔和渐变过渡，不做硬线条（v1.4.65 收敛）。

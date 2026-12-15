@@ -359,61 +359,81 @@ class _PlayerPageState extends State<PlayerPage> {
   }) {
     final player = context.watch<BookPlayer>();
     final bounded = maxSize.isFinite;
+    // 封面区域尺寸随「封面缩放」设置联动：以设备基准归一的相对系数放大正方形
+    // 边长（默认 1.0 = 保持原尺寸），超出可用空间时按可用空间收敛。
+    final ds = DisplaySettings.instance;
+    final base = ds.isCar ? DisplaySettings.carCoverBase : 1.0;
+    final factor = (ds.coverScale / base).clamp(0.5, 1.5).toDouble();
+    final hPad = bounded ? 16.0 : 40.0;
     return Center(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: bounded ? 16 : 40),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: bounded ? maxSize : double.infinity,
-            maxHeight: bounded ? maxSize : double.infinity,
-          ),
-          child: AspectRatio(
-            aspectRatio: 1,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // 车机横屏：圆形封面；竖屏方形维持 24 固定圆角。
-                // 播放页保持 cover 裁剪填满（唯一例外），其余页面均为 fill 拉伸。
-                final content = Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    circle
-                        ? ClipOval(
-                            child: BookCover(url: book.pic, fit: BoxFit.cover),
-                          )
-                        : BookCover(
-                            url: book.pic,
-                            borderRadius: BorderRadius.circular(24),
-                            fit: BoxFit.cover,
-                          ),
-                    if (player.loading)
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          shape: circle ? BoxShape.circle : BoxShape.rectangle,
-                          borderRadius: circle
-                              ? null
-                              : BorderRadius.circular(24),
-                        ),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: AppTheme.accent,
-                          ),
-                        ),
+        padding: EdgeInsets.symmetric(horizontal: hPad),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Padding 已扣掉左右内边距，此处拿到的即净可用空间
+            final availW = math.max(
+              1.0,
+              constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : (bounded ? maxSize : 320.0),
+            );
+            final availH = math.max(
+              1.0,
+              constraints.maxHeight.isFinite
+                  ? constraints.maxHeight
+                  : (bounded ? maxSize : 320.0),
+            );
+            // 基准边长：有明确上限时用上限（横屏车机圆形封面）；
+            // 无上限时（竖屏）取可用空间短边的 92%，留出余量让「封面缩放」
+            // 既能放大也能缩小，并与空间上限收敛
+            final baseline = bounded
+                ? maxSize
+                : math.min(availW, availH) * 0.92;
+            // 边长 = 基准尺寸 × 封面缩放系数，并收敛到可用空间内，避免溢出
+            final side = math
+                .min(baseline * factor, math.min(availW, availH))
+                .clamp(1.0, double.infinity);
+
+            // 播放页正方形封面：自适应拉伸填满（不裁剪、无底色填充）；
+            // 圆形封面 = 同一张正方形按直径裁切四角得到
+            final content = Stack(
+              fit: StackFit.expand,
+              children: [
+                circle
+                    ? ClipOval(
+                        child: BookCover(url: book.pic, fit: BoxFit.fill),
+                      )
+                    : BookCover(
+                        url: book.pic,
+                        borderRadius: BorderRadius.circular(24),
+                        fit: BoxFit.fill,
                       ),
-                  ],
-                );
-                // 播放中封面流光动画（液态玻璃环+双光弧+呼吸光晕）；
-                // 暂停定格在当前相位
-                return _BreathingCover(
-                  playing: player.isPlaying,
-                  isDark: Theme.of(context).brightness == Brightness.dark,
-                  circle: circle,
-                  coverUrl: book.pic,
-                  child: content,
-                );
-              },
-            ),
-          ),
+                if (player.loading)
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      shape: circle ? BoxShape.circle : BoxShape.rectangle,
+                      borderRadius: circle ? null : BorderRadius.circular(24),
+                    ),
+                    child: Center(
+                      child: CircularProgressIndicator(color: AppTheme.accent),
+                    ),
+                  ),
+              ],
+            );
+            // 播放中封面流光动画（液态玻璃环+双光弧+呼吸光晕）；
+            // 暂停定格在当前相位
+            return SizedBox.square(
+              dimension: side,
+              child: _BreathingCover(
+                playing: player.isPlaying,
+                isDark: Theme.of(context).brightness == Brightness.dark,
+                circle: circle,
+                coverUrl: book.pic,
+                child: content,
+              ),
+            );
+          },
         ),
       ),
     );
