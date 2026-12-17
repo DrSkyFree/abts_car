@@ -1157,7 +1157,11 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.only(bottom: dense ? 4 : 16),
+        // 车机追加 24dp 顶距，把辅助按钮行再推远一点，避免与播放控制挤在一起
+        padding: EdgeInsets.only(
+          top: dense ? 4 : (DisplaySettings.instance.isCar ? 24 : 12),
+          bottom: dense ? 4 : 16,
+        ),
         child: Wrap(
           alignment: WrapAlignment.center,
           spacing: 12,
