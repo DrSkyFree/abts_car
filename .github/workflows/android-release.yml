@@ -132,6 +132,9 @@ jobs:
       - name: Generate release body
         if: steps.guard.outputs.new == 'true'
         run: |
+          # CI checkout 是 shallow clone，git describe/log 只能看到 tip 提交，
+          # 更新日志会只剩最后一条。先拉全历史再取「上次 tag → HEAD」区间。
+          git fetch --unshallow --tags origin 2>/dev/null || git fetch --tags origin
           VERSION="${{ steps.ver.outputs.version }}"
           PREV=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
           if [ -n "$PREV" ]; then
