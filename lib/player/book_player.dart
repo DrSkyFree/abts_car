@@ -33,6 +33,64 @@ enum CachePlayOutcome { okOffline, okOnline, fileMissing, failed }
 /// 后者要问用户是否把这本已经听不了的书移出书架。
 enum ShelfPlayOutcome { ok, bookGone, loadFailed }
 
+/// 响度补偿增益（线性倍率）：+3dB = 10^(3/20) ≈ 1.4125。
+///
+/// FFmpeg 的 volume 滤镜用 av_expr 解析表达式，**不支持 dB 后缀**
+///（libavfilter/af_volume.c 的 set_volume 直接 av_expr_eval），
+/// 写 `volume=3dB` 必然解析失败，只能给线性倍率。
+const double kLoudnessGainLinear = 1.4125;
+
+/// 构建 mpv 的 af 滤镜链。
+///
+/// 形态说明（均由 mpv / FFmpeg 源码实证）：
+/// - mpv 的 lavfi 只认具名参数 `graph=`（DOCS/man/af.rst:264 `lavfi=graph`、
+///   vf.rst:399 `lavfi=graph[:sws-flags[:o=opts]]`），位置参数会被当成
+///   lavfi 的子选项 → 「Error parsing option volume (option not found)」；
+/// - af 属性是**整体替换**语义，解析失败则整条链不生效（响度补偿静默丢失）；
+/// - graph 内部用 `"` 包裹，mpv 的 read_subparam 会保护其中的 `:` `,` `=`
+///   分隔符（DOCS/man/vf.rst:433 官方示例 lavfi=graph="gradfun=radius=30:..."）。
+///
+/// 滤镜取舍：本 App 内置的 media_kit_libs_android_audio 所带 libmpv.so
+/// **未编入 alimiter / acompressor / loudnorm / dynaudnorm**（对 Gradle 缓存内
+/// arm64-v8a libmpv.so 做 strings 全量普查：volume / equalizer / anull /
+/// aresample 命中，alimiter / acompressor / loudnorm 命中数为 0；同法控制组
+/// overlay=21、scale=189 证明检测法有效），故压缩器与限幅器即使语法正确
+/// 也会 No such filter。响度补偿改由 volume 滤镜单独承担。
+String buildAfChain({required bool loudnessComp}) {
+  final graph = loudnessComp
+      ? 'volume=$kLoudnessGainLinear'
+      : 'volume=1.0';
+  return 'lavfi=graph="$graph"';
+}
+
+/// 校验 mpv 读回的 af 属性是否与期望一致。
+///
+/// media_kit 的 setProperty 忽略 mpv_set_property_string 的返回码，解析失败
+/// 不抛异常，只能靠读回属性判断链是否真的生效。
+/// mpv 读回时按 print_obj_settings_list 序列化：属性名原样，参数若含非
+/// NAMECH 字符会被转义成 `%长度%字符串`（options/m_option.c append_param），
+/// 因此这里比对的是「是否含 lavfi 与 volume 滤镜」而非全等。
+bool afChainMatches(String readback, {required bool loudnessComp}) {
+  if (readback.trim().isEmpty) return false;
+  if (!readback.contains('lavfi')) return false;
+  if (!readback.contains('volume')) return false;
+  if (!loudnessComp) return true;
+  // 读回可能是转义形式 %11%volume=1.4125，数字本身仍应可见
+  return readback.contains('1.4125');
+}
+
+/// mpv 的 stream-lavf-o 参数（FFmpeg http 协议层重连策略）。
+///
+/// reconnect_at_eof=1 是必需的：FFmpeg libavformat/http.c:2038-2065 的判定为
+///   if (!(reconnect && is_premature) && !(reconnect_at_eof && EOF))
+/// reconnect=1 只覆盖「非 EOF 的断连」；而 CDN 掐流走的正是 EOF
+/// （日志 ffurl_read returned 0xdfb9b0bb = AVERROR_EOF），缺 reconnect_at_eof
+/// 则透明续读不触发，仍会每 ~3 分钟上抛一次重连。
+/// reconnect_delay_max=3 限制退避时长，避免真文件尾无限重连。
+const String kStreamLavfOptions =
+    'reconnect=1,reconnect_at_eof=1,reconnect_streamed=1,'
+    'reconnect_on_network_error=1,reconnect_delay_max=3';
+
 /// 听书播放器：按"章节"连播 + 断点续播 + 睡眠定时 + 系统媒体会话
 class BookPlayer extends ChangeNotifier {
   BookPlayer._();
@@ -284,9 +342,6 @@ class BookPlayer extends ChangeNotifier {
   bool _loudnessComp = true;
   bool get loudnessComp => _loudnessComp;
 
-  /// 轻压缩器是否在 af 链中（仅增益 >100% 区段启用，进出区段时重建一次链）
-  bool _compressorInChain = false;
-
   Future<void> loadLoudnessComp() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -304,39 +359,45 @@ class BookPlayer extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefLoudnessComp, v);
     } catch (_) {}
-    LogCollector.instance.i('Player', '响度补偿 → ${v ? "开（+3dB）" : "关（原始直出）"}');
+    LogCollector.instance.i(
+      'Player',
+      '响度补偿 → ${v ? "开（+3dB，线性 $kLoudnessGainLinear）" : "关（原始直出）"}',
+    );
     await _applyAudioFilters();
     notifyListeners();
   }
 
-  /// 音频滤镜链：响度补偿(+3dB) → 轻压缩器(仅 >100% 增益时) → 限幅器。
-  /// acompressor 软拐点先把大峰值平滑压缓，alimiter 只做偶发兜底，
-  /// 瞬态保留度更好，高增益不发闷；≤100% 时无压缩器、限幅器纯直通，
-  /// 与原始音色完全一致。CPU 开销均为逐样本级别，车机无感。
+  /// 音频滤镜链：响度补偿（+3dB，线性 1.4125）。
+  ///
+  /// 原设计含「轻压缩器 → 限幅器」两段，但本 App 内置 libmpv.so 未编入
+  /// acompressor / alimiter（strings 普查实证），留着只会让整条链解析失败
+  /// 而全链失效，故移除；响度补偿改由 volume 滤镜单独承担。
   /// mpv 的 af 属性是整体替换语义，重设无残留。
   Future<void> _applyAudioFilters() async {
     try {
       final p = _player.platform;
       if (p is NativePlayer) {
-        // FFmpeg 滤镜链在 mpv 里必须用 lavfi=graph 包装；graph 内部的逗号
-        // 是 FFmpeg filter 分隔符，与 mpv af 属性的外层 item 逗号冲突，
-        // 必须用反斜杠转义。
-        // 链顺序：响度补偿(+3dB) → 轻压缩器(仅 >100% 增益时) → 限幅器（兜底）
-        final buffers = <String>[];
-        if (_loudnessComp) buffers.add('volume=3dB');
-        if (_compressorInChain) {
-          buffers.add(
-            'acompressor=threshold=-10dB:ratio=2:attack=20:release=250:makeup=0',
-          );
-        }
-        buffers.add('alimiter=limit=0.95:level=false');
-        // graph 内部逗号 → 反斜杠转义，让 mpv 把整条当成一个 lavfi item
-        final graph = buffers.join(r'\,');
-        final chain = 'lavfi=$graph';
+        // 链形态：mpv 的 lavfi 只认具名参数 graph=（DOCS/man/af.rst:264
+        // `lavfi=graph`、vf.rst:399），写成位置参数 lavfi=volume=... 会被
+        // 解析成 lavfi 的子选项 volume → 「option not found」→ 整条 af 链
+        // 静默失效（af 是整体替换语义）。graph 值用 " 包裹，mpv 的
+        // read_subparam 会保护其中的 : , = 分隔符（vf.rst:433 官方示例）。
+        final chain = buildAfChain(loudnessComp: _loudnessComp);
         await p.setProperty('af', chain);
+        // 读回校验：media_kit 的 setProperty 忽略 mpv 返回码，解析失败不会
+        // 抛异常，只能靠读回属性确认链真的生效了。
+        final actual = await p.getProperty('af');
+        if (!afChainMatches(actual, loudnessComp: _loudnessComp)) {
+          LogCollector.instance.e(
+            'Player',
+            'af 滤镜链未生效（读回=[$actual]，期望=[$chain]），降级为直通',
+          );
+          await p.setProperty('af', '');
+          return;
+        }
         LogCollector.instance.i(
           'Player',
-          'af 滤镜链 → [$chain] (共 ${buffers.length} 段)',
+          'af 滤镜链 → [$chain]（读回一致）',
         );
       }
     } catch (e) {
@@ -374,13 +435,6 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _applyVolume() async {
     try {
       if (_volumePct > 1.0) await _ensureVolumeMax();
-      // 增益超过 100% 才需要轻压缩器压峰，跨过阈值时重建 af 链
-      // （拖动滑杆期间不反复重建，只在进出 >100% 区段时切一次）
-      final wantSqueeze = _volumePct > 1.0;
-      if (wantSqueeze != _compressorInChain) {
-        _compressorInChain = wantSqueeze;
-        await _applyAudioFilters();
-      }
       // 闪避（降低音量播提示音）期间不动实际音量，恢复时按 _volumeBeforeDuck 还原
       if (_ducking) return;
       await _player.setVolume(_effectiveGainPct * 100);
@@ -392,8 +446,7 @@ class BookPlayer extends ChangeNotifier {
         LogCollector.instance.i(
           'Player',
           '增益 ${(_volumePct * 100).round()}% → 生效 $cur%'
-              '${_loudnessComp ? "；af 链含响度补偿 +3dB" : "；af 链响度补偿关"}'
-              '${_compressorInChain ? "；压缩器启" : ""}',
+              '${_loudnessComp ? "；af 链含响度补偿 +3dB" : "；af 链响度补偿关"}',
         );
       }
     } catch (e) {
@@ -561,12 +614,17 @@ class BookPlayer extends ChangeNotifier {
       // CDN 会定期掐断 TCP 流（日志实证 ~3 分钟一次 AVERROR_EOF）：
       // 让 FFmpeg http 协议层透明重连，按当前偏移 Range 续读（沿用
       // UA/Referer 头），落在 60s demuxer 缓存内听感无感；重连失败才
-      // 上抛错误走 _reconnect 兜底。不启用 reconnect_at_eof（真文件尾
-      // 不得重连）；delay_max 限制失效 URL 的盲试时长。
-      await p.setProperty(
-        'stream-lavf-o',
-        'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
-      );
+      // 上抛错误走 _reconnect 兜底。
+      //
+      // 必须同时给 reconnect_at_eof=1：FFmpeg libavformat/http.c:2038-2065
+      // 的判定是
+      //   if (!(reconnect && is_premature) && !(reconnect_at_eof && EOF))
+      // —— reconnect=1 只覆盖「非 EOF 的断连」，而 CDN 掐流走的正是 EOF
+      // （日志 ffurl_read returned 0xdfb9b0bb = AVERROR_EOF），单靠
+      // reconnect=1 不会触发透明续读，仍会每 ~3 分钟上抛一次重连。
+      // 真文件尾的兜底靠 reconnect_delay_max=3（退避上限）+ 现有 _reconnect
+      // 兜底链，不用无界参数。
+      await p.setProperty('stream-lavf-o', kStreamLavfOptions);
       if (level1) {
         // 稳定后：60 秒缓冲 + underrun 降回 1MB（网络已验证稳定）
         await p.setProperty('demuxer-max-secs', '60');
@@ -1089,6 +1147,10 @@ class BookPlayer extends ChangeNotifier {
   /// 探测压低（usage 探测，焦点事件失明时的独立通道）：
   /// 导航播报（两模式）/ 助手 TTS（音乐模式）→ 压到 ×0.3 但不中断播放。
   /// 已被焦点 duck（音量已低）则不再压，还原由焦点侧负责。
+  ///
+  /// 日志口径：统一用**滑杆百分比**（与 _applyVolume 的「增益 x% → 生效 y%」）
+  /// 一致；此前这里直接打印 `_player.state.volume`（mpv 的 0~100+ 倍率
+  /// 语义）再 ×100，与同一条日志里的滑杆百分比混用两套单位，极易误读。
   Future<void> _probeDuckStart() async {
     _probeDuckCount++;
     if (_probeDuckCount > 1) return;
@@ -1099,7 +1161,7 @@ class BookPlayer extends ChangeNotifier {
     await _player.setVolume(v * 0.3);
     LogCollector.instance.i(
       'Player',
-      '探测压低：音量 ${(v * 100).round()}% → ${(v * 30).round()}%',
+      '探测压低：滑杆音量 ${_sliderPctOf(v)}% → ${_sliderPctOf(v * 0.3)}%',
     );
   }
 
@@ -1112,8 +1174,26 @@ class BookPlayer extends ChangeNotifier {
     _probeVolumeBefore = 1.0;
     if (v > 0 && v != 1.0) {
       await _player.setVolume(v);
-      LogCollector.instance.i('Player', '探测还原：音量 → ${(v * 100).round()}%');
+      LogCollector.instance.i(
+        'Player',
+        '探测还原：滑杆音量 → ${_sliderPctOf(v)}%',
+      );
     }
+  }
+
+  /// 把 mpv 实际音量倍率换算回滑杆百分比（与用户看到的滑杆一致）。
+  ///
+  /// mpv 的 volume 是 0~100+ 的倍率（100 = 原始音量），而 App 的滑杆
+  /// 是 0~200% 且 >100% 走渐进曲线（_effectiveGainPct），两者不是线性
+  /// 对应关系。这里按渐进曲线反解，_effectiveGainPct ≤100% 的区段则
+  /// 直接线性映射。
+  int _sliderPctOf(double mpvVolume) {
+    // mpv 倍率 → 线性增益（mpv 100 = 1.0）
+    final gain = mpvVolume / 100.0;
+    if (gain <= 1.0) return (gain * 100).round();
+    // 反解 _effectiveGainPct：gain = 1 + (pct - 1) * 0.55
+    final pct = 1.0 + (gain - 1.0) / 0.55;
+    return (pct * 100).round();
   }
 
   /// 系统打断暂停时清掉探测压低：暂停期间压低无意义，
