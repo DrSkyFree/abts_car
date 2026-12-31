@@ -112,10 +112,11 @@ class DisplayTuningPage extends StatelessWidget {
           final content = wide
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _fullscreenTile(ds),
-                    const SizedBox(height: 2),
-                    _note(),
+                 children: [
+                   _fullscreenTile(ds),
+                    const RendererSwitch(),
+                   const SizedBox(height: 2),
+                   _note(),
                     const SizedBox(height: 4),
                     Expanded(
                       child: Row(
@@ -244,6 +245,54 @@ class DisplayTuningPage extends StatelessWidget {
           '  若状态栏是系统覆盖层、边距也压不住，打开上面的「全屏模式」。\n'
           '· 设置即时生效，无需重启应用。',
           style: TextStyle(fontSize: 12, color: AppTheme.textSub, height: 1.6),
+        ),
+      ),
+    );
+  }
+}
+
+/// 渲染后端切换（Impeller / Skia）
+///
+/// 供车机实测后按需启用：部分 Android 9 车机 GPU 驱动与 Impeller(Vulkan)
+/// 兼容性不佳，表现为首帧黑屏 / 着色器编译失败 / 滚动掉帧。
+/// 切换后需重启 App 生效（渲染后端在引擎创建时固定，运行期不可切）。
+class RendererSwitch extends StatelessWidget {
+  const RendererSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = DisplaySettings.instance;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Material(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        child: SwitchListTile(
+          value: ds.disableImpeller,
+          onChanged: (v) async {
+            await ds.setDisableImpeller(v);
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  v
+                      ? '已切换为 Skia 渲染，重启 App 后生效'
+                      : '已切换为 Impeller 渲染，重启 App 后生效',
+                ),
+              ),
+            );
+          },
+          activeThumbColor: AppTheme.accent,
+          secondary: Icon(Icons.speed_rounded, color: AppTheme.accent),
+          title: Text(
+            '关闭 Impeller（Skia 渲染）',
+            style: TextStyle(fontSize: 14, color: AppTheme.textMain),
+          ),
+          subtitle: Text(
+            '部分车机 GPU 驱动与 Impeller 兼容性不佳（黑屏 / 掉帧）。'
+            '若车机上出现界面异常可打开此项并重启应用；正常则保持关闭',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSub),
+          ),
         ),
       ),
     );

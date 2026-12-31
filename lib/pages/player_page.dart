@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -100,24 +101,42 @@ class _PlayerPageState extends State<PlayerPage> {
       backgroundColor: AppTheme.bg,
       body: Stack(
         children: [
-          // 背景模糊封面
+          // 背景模糊封面。
+          // 性能：原来用 Image.network —— 不走 CachedNetworkImage 的磁盘
+          // 缓存，每次进播放页都重新下载整张封面；且下方叠的是
+          // BackdropFilter(sigma 40)，在 1920x1080 车机上每帧做一次全屏
+          // 高斯模糊，GPU 负担很重（8 核 CPU 还要同时跑解码）。
+          // 改为：CachedNetworkImage 复用缓存与防盗链头 + 预模糊静态图，
+          // 模糊结果只算一次，播放中不再逐帧重算。
           Positioned.fill(
+            // 一次性预模糊：ImageFiltered 对同一张已解码图只栅格化一次，
+            // 结果被 RepaintBoundary 缓存；播放中进度条/按钮重绘不会触发
+            // 全屏高斯模糊重算（原来的 BackdropFilter 每帧都算）。
             child: book.pic.isEmpty
                 ? Container(color: AppTheme.surface)
-                : Image.network(
-                    Book.normalizePic(book.pic),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) =>
-                        Container(color: AppTheme.surface),
-                  ),
-          ),
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: _playerBlur,
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: AppTheme.scrim),
+                : RepaintBoundary(
+              child: ImageFiltered(
+                imageFilter: _playerBlur,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: BookCover.normalize(book.pic),
+                      fit: BoxFit.cover,
+                      httpHeaders: BookCover.httpHeaders,
+                      memCacheWidth: 480,
+                      placeholder: (_, _) => Container(color: AppTheme.surface),
+                      errorWidget: (_, _, _) =>
+                          Container(color: AppTheme.surface),
+                    ),
+                    // 蒙层：与原 scrim 同效，压住背景保证前景文字可读
+                    DecoratedBox(
+                      decoration: BoxDecoration(color: AppTheme.scrim),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              ),
           ),
           // 透明 Material：让下方各 InkWell/IconButton 的焦点水波画在封面
           // 蒙层之上，否则会被背景 Stack 的不透明图层盖住（聚焦时看不见）

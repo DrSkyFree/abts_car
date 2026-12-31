@@ -19,6 +19,13 @@ class BookCover extends StatelessWidget {
   final double? height;
   final BorderRadius borderRadius;
   final BoxFit fit;
+  /// 解码宽度上限（物理像素）。null = 不限制。
+  ///
+  /// 车机（MT8666 / 8 核 / 内存有限）上，B 站封面原图常有 1000px+ 宽，
+  /// 按原尺寸解码会占用大量内存（ARGB8888 下 1000x1400 ≈ 5.4MB/张），
+  /// 浏览书架时容易触发 GC 抖动甚至被系统杀进程。按显示尺寸限制解码
+  /// 宽度，视觉无损（都是缩放显示），内存可降一个数量级。
+  final int? memCacheWidth;
 
   const BookCover({
     super.key,
@@ -27,20 +34,30 @@ class BookCover extends StatelessWidget {
     this.height,
     this.borderRadius = const BorderRadius.all(Radius.circular(10)),
     this.fit = BoxFit.fill,
+    this.memCacheWidth,
   });
 
   /// 归一化封面地址：强制 https（http 图源会被 Android 拦截，造成封面空白）
   static String normalize(String input) => Book.normalizePic(input);
 
-  static const _httpHeaders = {
-    'User-Agent': BiliEndpoints.userAgent,
-    'Referer': BiliEndpoints.home,
-  };
+  /// 防盗链请求头（B 站图片必须带，否则 403）。播放页背景复用。
+  static const httpHeaders = {
+   'User-Agent': BiliEndpoints.userAgent,
+   'Referer': BiliEndpoints.home,
+ };
+
+  static const _httpHeaders = httpHeaders;
 
   @override
   Widget build(BuildContext context) {
     final radius = borderRadius;
     final src = normalize(url);
+    // 解码宽度：显式指定优先；否则按显示宽度 × 设备像素比推导，
+    // 并封顶 512px（车机屏幕上再大也看不出差别，内存却差很多）。
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final logicalW = width ?? 160.0;
+    final decodeW = memCacheWidth ??
+        (logicalW * dpr).round().clamp(64, 512);
     if (src.isEmpty) {
       return ClipRRect(borderRadius: radius, child: _fallback());
     }
@@ -60,6 +77,7 @@ class BookCover extends StatelessWidget {
                     imageUrl: src,
                     fit: BoxFit.cover,
                     httpHeaders: _httpHeaders,
+                    memCacheWidth: decodeW,
                     placeholder: (_, _) => _placeholderBase(),
                     errorWidget: (_, _, _) => _placeholderBase(),
                   ),
@@ -72,6 +90,7 @@ class BookCover extends StatelessWidget {
                 imageUrl: src,
                 fit: BoxFit.contain,
                 httpHeaders: _httpHeaders,
+                memCacheWidth: decodeW,
                 placeholder: (_, _) => _placeholderTop(),
                 errorWidget: (_, _, _) => _placeholderTop(),
               ),
@@ -89,6 +108,7 @@ class BookCover extends StatelessWidget {
         height: height,
         fit: fit,
         httpHeaders: _httpHeaders,
+        memCacheWidth: decodeW,
         placeholder: (_, _) => _placeholderTop(),
         errorWidget: (_, _, _) => _fallback(),
       ),

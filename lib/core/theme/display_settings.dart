@@ -157,6 +157,11 @@ class DisplaySettings extends ChangeNotifier {
   static const _kFullscreen = 'display_fullscreen';
   static const _kAutoResolution = 'display_auto_resolution';
 
+  /// 禁用 Impeller（Skia 回退）开关。原生侧启动时读取同一个键
+  /// （MainActivity.applyRendererPreference → intent extra enable-impeller=false）。
+  /// 键名必须与原生侧一致：abts_disable_impeller。
+  static const _kDisableImpeller = 'abts_disable_impeller';
+
   /// 旧版封面语义迁移标记：迁移只允许执行一次。
   /// 此前无标记导致每次启动都把存储值再除以 0.85——用户设 120%，
   /// 重启变 141%，表现为「自定义值丢失、恢复到某个固定值」。
@@ -211,6 +216,13 @@ class DisplaySettings extends ChangeNotifier {
   /// 不影响已手动调好布局的用户；开启后与「缩放」滑杆互补叠加）
   bool _autoResolution = false;
 
+  /// 禁用 Impeller 渲染后端（默认否 = 保持 Flutter 默认的 Impeller）。
+  ///
+  /// 部分 Android 9 车机 GPU 驱动与 Impeller(Vulkan) 兼容性不佳，
+  /// 表现为首帧黑屏 / 着色器编译失败 / 滚动掉帧。切换后需**重启 App**
+  /// 生效（渲染后端在引擎创建时固定，运行期不可切）。
+  bool _disableImpeller = false;
+
   /// 当前实际生效的总缩放（= 缩放滑杆 × 适配系数，合成后钳制）。
   /// 由 DisplayFrame 在每帧 build 时回写，供封面列数等需要把
   /// 逻辑尺寸换算回物理尺寸的地方读取；不触发 notifyListeners。
@@ -228,6 +240,7 @@ class DisplaySettings extends ChangeNotifier {
   bool get isCar => _device == DeviceProfile.car;
   bool get fullscreen => _fullscreen;
   bool get autoResolution => _autoResolution;
+  bool get disableImpeller => _disableImpeller;
 
   /// 全屏下需要避让的常驻状态栏高度（逻辑像素）
   double get systemBarTop => _systemBarTop;
@@ -299,6 +312,7 @@ class DisplaySettings extends ChangeNotifier {
     _marginRight = sp.getDouble(_kMarginRight) ?? 0;
     _fullscreen = sp.getBool(_kFullscreen) ?? false;
     _autoResolution = sp.getBool(_kAutoResolution) ?? false;
+    _disableImpeller = sp.getBool(_kDisableImpeller) ?? false;
     // 启动时把全屏状态同步给原生（沉浸式需要原生侧设置窗口 flag）
     await _applyFullscreen();
   }
@@ -438,6 +452,7 @@ class DisplaySettings extends ChangeNotifier {
     await sp.setDouble(_kMarginRight, _marginRight);
     await sp.setBool(_kFullscreen, _fullscreen);
     await sp.setBool(_kAutoResolution, _autoResolution);
+    await sp.setBool(_kDisableImpeller, _disableImpeller);
   }
 
   /// 分辨率智能适配系数（对齐模块 AdaptAlgorithm.compute ④）：
@@ -494,6 +509,10 @@ class DisplaySettings extends ChangeNotifier {
 
   /// 开关分辨率智能适配（即时生效：DisplayFrame 响应 notifyListeners 重算缩放）
   Future<void> setAutoResolution(bool v) => _set(() => _autoResolution = v);
+
+  /// 切换渲染后端（重启生效）
+  Future<void> setDisableImpeller(bool v) =>
+      _set(() => _disableImpeller = v);
 
   /// 关闭进程并重新拉起应用（车机模式切换后让布局彻底重建）
   Future<void> restartApp() async {

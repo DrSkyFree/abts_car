@@ -85,6 +85,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyRendererPreference()
         disableSystemFocusHighlight(window.decorView)
         // 熄屏/亮屏广播：熄屏即车机熄火休眠的前兆，用于暂停播放并禁止自动续播
         try {
@@ -118,6 +119,32 @@ class MainActivity : AudioServiceActivity() {
             }
         } catch (_: Exception) {
             // 注册失败不影响播放
+        }
+    }
+
+
+    /// 渲染后端选择：Impeller / Skia。
+    ///
+    /// Flutter 3.44 在 Android 上默认 Impeller（Vulkan）。部分 Android 9 车机
+    /// 的 GPU 驱动（MT8666 这类 Mali/PowerVR 方案）存在 Impeller 兼容性
+    /// 问题（首帧黑屏、着色器编译失败、滚动掉帧）。
+    ///
+    /// 用户可在「屏幕缩放与边距调整」里切换，切换后**重启 App 生效**：
+    /// 渲染后端在 FlutterEngine 创建时就固定，运行期无法切换。
+    ///
+    /// 默认保持 Flutter 默认（Impeller 开），只有用户在车机上实测出问题
+    /// 才手动关掉并重启——不做无依据的默认降级。
+    private fun applyRendererPreference() {
+        try {
+            // Flutter 的 SharedPreferences 键在原生侧带 flutter. 前缀
+            val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            val disabled = prefs.getBoolean("flutter.abts_disable_impeller", false)
+            if (disabled) {
+                // 官方支持的关闭方式：启动参数 --enable-impeller=false
+                intent?.putExtra("enable-impeller", "false")
+            }
+        } catch (_: Exception) {
+            // 读不到偏好就用引擎默认值，不影响启动
         }
     }
 
