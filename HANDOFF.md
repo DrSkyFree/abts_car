@@ -18,3 +18,11 @@
 
 ## 流程备忘
 - analyze/test 全绿后推；**不要手动建 tag**——版本守卫会短路，tag 由 CI softprops 构建成功后自动创建；API PATCH 推送（脚本模板 Temp/push_v1457.ps1）。
+
+## 2026-12-31 断流「跳回开头又恢复」修复（本地已验证，未发版）
+
+- **根因**（日志 abts-log-20261231-080736）：B 站 CDN 每 ~3 分钟掐断 TCP（7 次 `tcp: ffurl_read returned 0xdfb9b0bb` = AVERROR_EOF，已验算）；`_seekToResume` 旧流程 seek→play→等 600ms 才校验落点，首次 seek 被忽略时 play() 从 0 起播数百 ms 再补 seek 跳回——即用户听到的「跳到开头又立马恢复原进度」；重连窗口 position 归零还会让进度条/通知闪 00:00。
+- **修复**（lib/player/book_player.dart，实质改动 54+/5-）：① `_applyMpvCache` 增设 `stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3`，FFmpeg http 层透明 Range 续读，落在 60s 缓存内听感无感，失败才上抛走 `_reconnect` 兜底；② `_seekToResume` 改「暂停态落位确认（±2s 容差，最多 3 次 seek，单次等 1.2s）后才 play」，杜绝开头串音，补 seek 日志升级为 LogCollector W；③ `_reconnecting` 期间 position/buffering 监听与 `_pushState` 用 `_reconnectKeepPosMs` 保持对外位置，不推 0；④ completed 监听增加 `duration<=0` 硬化（防错误瞬间伪 completed 误跳下一章）。
+- **验证**：`flutter analyze` 0 issue、`flutter test` 26 全过；APK 内 libmpv.so 扫描确认 reconnect_* 参数全部编译在内；car1080p 模拟器安装启动正常、logcat 无 `mpv cache props failed`（参数被运行时接受）。真实流断连恢复留待装车日志确认（预期 `[Player] 播放器错误` 大幅减少）。
+- **环境**：AVD 由 car720p 升级为 `car1080p`（1920×1080 / density 160 / Android 9 API 28 / x86_64），AGENTS.md 已同步。
+- **既有问题（未动，与本次无关）**：模拟器启动即报 `Error parsing option volume (option not found)` / `Option af: ... volume (3dB)`——响度补偿 af 链在模拟器 libmpv 上解析失败，车载 arm64 未见同类日志，待观察。

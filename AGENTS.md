@@ -45,8 +45,8 @@ CI 会执行 `flutter analyze`（阻断）与 `flutter test`，提交前务必�
 | 项 | 路径 / 值 |
 |---|---|
 | Android SDK | `D:\AppData\DevEnv\android-sdk` |
-| AVD | `car720p`（1920×720 / density 160，Android 11 / API 30，x86_64） |
-| 启动 | `emulator -avd car720p -gpu host`（无界面加 `-no-window`） |
+| AVD | `car1080p`（1920×1080 / density 160，Android 9 / API 28，x86_64；2026-12-31 由 car720p 升级） |
+| 启动 | `emulator -avd car1080p -gpu host`（无界面加 `-no-window`） |
 | 安装 | `adb install -r abts_car-v{版本}-x86_64.apk` |
 | 截图 | `adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png .` |
 

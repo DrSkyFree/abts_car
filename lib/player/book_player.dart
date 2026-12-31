@@ -100,6 +100,10 @@ class BookPlayer extends ChangeNotifier {
   bool _stallLogged = false; // 停滞取证去重：每个停滞期只记一次
   bool _reconnecting = false;
 
+  /// 重连窗口对外展示的位置（ms）：open() 会把播放器位置归零，
+  /// 系统媒体会话/通知栏在此期间保持重连前位置，避免进度闪 00:00 再跳回。
+  int _reconnectKeepPosMs = 0;
+
   /// 正在执行 stop()：语音/通知栏可能重复下发停止指令
   bool _stopping = false;
 
@@ -554,6 +558,15 @@ class BookPlayer extends ChangeNotifier {
     try {
       final p = _player.platform;
       if (p is! NativePlayer) return;
+      // CDN 会定期掐断 TCP 流（日志实证 ~3 分钟一次 AVERROR_EOF）：
+      // 让 FFmpeg http 协议层透明重连，按当前偏移 Range 续读（沿用
+      // UA/Referer 头），落在 60s demuxer 缓存内听感无感；重连失败才
+      // 上抛错误走 _reconnect 兜底。不启用 reconnect_at_eof（真文件尾
+      // 不得重连）；delay_max 限制失效 URL 的盲试时长。
+      await p.setProperty(
+        'stream-lavf-o',
+        'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
+      );
       if (level1) {
         // 稳定后：60 秒缓冲 + underrun 降回 1MB（网络已验证稳定）
         await p.setProperty('demuxer-max-secs', '60');
@@ -628,6 +641,10 @@ class BookPlayer extends ChangeNotifier {
       // 用「加载中」与「位置未到结尾」两道判断过滤，避免乱跳章节
       if (_loading || !_loaded) return;
       final dur = currentDuration;
+      // 断流错误瞬间 mpv 可能把 duration/position 清零后再抛 completed：
+      // 拿不到时长就无法区分真结尾，一律视为伪事件忽略，
+      // 否则会误标完成、跳下一章开头。
+      if (dur <= Duration.zero) return;
       if (dur > Duration.zero &&
           currentPosition < dur - const Duration(seconds: 3)) {
         return;
@@ -673,6 +690,9 @@ class BookPlayer extends ChangeNotifier {
       notifyListeners();
     });
     _player.stream.position.listen((p) {
+      // 重连窗口内 open() 把位置归零：这期间不向 App UI/落库推送 0，
+      // 否则进度条闪 00:00 再跳回（「跳到开头」错觉），还可能污染断点续播。
+      if (_reconnecting) return;
       positionTick.value = p;
       _tickSave();
       _pushState();
@@ -720,7 +740,8 @@ class BookPlayer extends ChangeNotifier {
         buffering ? '缓冲开始（水位 ${buf.inSeconds}s）' : '缓冲恢复（回填 ${buf.inSeconds}s）',
       );
       if (buffering) _bufferedInLastTick = true;
-      _pushState();
+      // 重连期间不推系统媒体会话（position 已被 open() 归零）
+      if (!_reconnecting) _pushState();
       notifyListeners();
     });
     _player.stream.duration.listen((_) {
@@ -921,6 +942,8 @@ class BookPlayer extends ChangeNotifier {
     // 记录会话代号：期间若用户按了停止，这里要放弃，不能把声音又放出来
     final mySession = _session;
     final resumeMs = keepMs ?? currentPosition.inMilliseconds;
+    // 重连期间对外（系统媒体会话/通知栏）保持该位置，避免归零闪烁
+    _reconnectKeepPosMs = resumeMs;
     try {
       final chapter = currentChapter;
       if (chapter == null) return false;
@@ -1676,18 +1699,40 @@ class BookPlayer extends ChangeNotifier {
     return ok;
   }
 
-  /// 精确续播：等媒体就绪后跳转，并校验落点（首次 seek 可能被播放器忽略）
+  /// 精确续播：等媒体就绪后跳转，确认落点后才起播。
+  /// 旧实现「seek→play→等600ms才校验」存在竞态：首次 seek 被播放器忽略时，
+  /// play() 会从 0 起播数百毫秒再补 seek 跳回——听感正是「跳到开头又立刻
+  /// 恢复到原进度」。现改为暂停态落位（可重试），落点确认后才起播。
   Future<void> _seekToResume(int resumeMs) async {
     final target = Duration(milliseconds: resumeMs);
     await _waitForDuration();
-    await _player.seek(target);
+    var landed = false;
+    for (var i = 0; i < 3 && !landed; i++) {
+      await _player.seek(target);
+      landed = await _waitSeekLanded(target, attempt: i + 1);
+    }
+    if (!landed) {
+      LogCollector.instance.w('Reconnect', '续播落位未确认（重试耗尽），按当前位置起播');
+    }
     await _player.play();
-    await Future<void>.delayed(const Duration(milliseconds: 600));
     final off = (_player.state.position - target).inMilliseconds.abs();
     if (off > 5000) {
-      debugPrint('[BookPlayer] 续播落点偏差 ${off}ms，重新跳转');
+      LogCollector.instance.w('Reconnect', '续播落点偏差 ${off}ms，重新跳转');
       await _player.seek(target);
     }
+  }
+
+  /// 等待暂停态 seek 落点（position 到达目标 ±2s 内），单次最多等 1.2s
+  Future<bool> _waitSeekLanded(Duration target, {required int attempt}) async {
+    const toleranceMs = 2000;
+    final deadline = DateTime.now().add(const Duration(milliseconds: 1200));
+    while (DateTime.now().isBefore(deadline)) {
+      final off = (_player.state.position - target).inMilliseconds.abs();
+      if (off <= toleranceMs) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    debugPrint('[BookPlayer] 续播落位等待超时（第 $attempt 次 seek）');
+    return false;
   }
 
   /// 等待播放器拿到时长（最多 4 秒）
@@ -1788,7 +1833,11 @@ class BookPlayer extends ChangeNotifier {
     _lastStatePush = now;
 
     final playing = _player.state.playing;
-    final pos = currentPosition;
+    // 重连窗口内播放器位置已被 open() 归零：对外保持重连前位置，
+    // 避免车机屏/通知栏进度闪 00:00 再跳回。
+    final pos = _reconnecting
+        ? Duration(milliseconds: _reconnectKeepPosMs)
+        : currentPosition;
     // 真实缓冲位置：之前误传总时长，会让通知栏进度条/状态显示错位
     final buffered = _player.state.buffer;
     final buf = buffered > pos ? buffered : pos;
