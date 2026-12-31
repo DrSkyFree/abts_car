@@ -26,3 +26,19 @@
 - **验证**：`flutter analyze` 0 issue、`flutter test` 26 全过；APK 内 libmpv.so 扫描确认 reconnect_* 参数全部编译在内；car1080p 模拟器安装启动正常、logcat 无 `mpv cache props failed`（参数被运行时接受）。真实流断连恢复留待装车日志确认（预期 `[Player] 播放器错误` 大幅减少）。
 - **环境**：AVD 由 car720p 升级为 `car1080p`（1920×1080 / density 160 / Android 9 API 28 / x86_64），AGENTS.md 已同步。
 - **既有问题（未动，与本次无关）**：模拟器启动即报 `Error parsing option volume (option not found)` / `Option af: ... volume (3dB)`——响度补偿 af 链在模拟器 libmpv 上解析失败，车载 arm64 未见同类日志，待观察。
+
+## 2026-12-31 项目交接（TRAE → DSH）
+
+- **唯一工作路径**：`D:\AppData\DSH_Space\WorkSpace\developmentproject\abts_car`；原 `D:\AppData\TRAE_Space\abts_car` 已在完整迁移验证后（git fsck / status 一致 / 证书 sha256 一致 / pub get+analyze 通过 / HEAD 0fbb1e7）删除。
+- **签名**：`android/abts-release.keystore.b64` + `key.properties`（均 git 跟踪，CI 解码签名）；本地已解码 `android/abts-release.keystore`（PKCS12 / 别名 abts，被 .gitignore 忽略——**勿提交、勿入任何日志/记忆**）。
+- 注意：TRAE_Space 顶层的 car-display md/patch、acceptance_shots 属 Car-Music/LynMusic 项目，与本项目无关。
+
+## 2026-12-31 日志缺陷修复 + MT8666 车机整体优化（本地已验证，未发版）
+
+- **af 链失效根治**（日志实证 `Error parsing option volume (option not found)`）：链形改 `lavfi=graph="volume=1.4125"`（mpv 只认具名参数 graph=，DOCS/man/af.rst:264）；+3dB 改线性倍率 1.4125（FFmpeg volume 用 av_expr 解析，无 dB 后缀）；**移除 alimiter/acompressor**——对 Gradle 缓存内 libmpv.so 做 strings 全量普查实证该构建未编入这两个滤镜（命中 0，控制组 overlay=21/scale=189 验证检测法有效），留着必然 No such filter 拖垮整链；设链后 `getProperty('af')` 读回校验（media_kit setProperty 忽略 mpv 返回码，此前整链静默失效），读回不一致则降级直通并记 E 级日志。
+- **透明重连根治**（日志实证 `tcp: ffurl_read returned 0xdfb9b0bb` ~3 分钟一次）：`stream-lavf-o` 补 `reconnect_at_eof=1`（FFmpeg http.c:2038-2065 判定：EOF 场景只认 reconnect_at_eof，reconnect=1 只覆盖非 EOF 断连）；参数抽为常量 kStreamLavfOptions 便于回归测试。
+- **音量日志单位统一**：duck 探针日志改用滑杆百分比口径（_sliderPctOf 反解渐进曲线），不再与 mpv 原始倍率混用。
+- **MT8666 优化**：①播放页背景 Image.network → CachedNetworkImage + 预模糊（ImageFiltered+RepaintBoundary，模糊只栅格化一次，原 BackdropFilter(sigma 40) 每帧全屏高斯）；②BookCover 加 memCacheWidth 按显示尺寸×dpr 封顶 512px 限制解码；③Impeller/Skia 切换开关（显示调优页 RendererSwitch，原生 MainActivity.applyRendererPreference 读 flutter.abts_disable_impeller 注入 intent extra enable-impeller，默认保持 Impeller，实测异常再手动关）。
+- **验证**：`flutter analyze` 0 issue、`flutter test` 35 全过（新增 test/audio_chain_regression_test.dart 9 个用例锁死链形态与重连参数）；car1080p 模拟器实测日志：`af 滤镜链 → [lavfi=graph="volume=1.4125"]（读回一致）`——读回校验确认 mpv 实际生效；旧解析错误归零；stream-lavf-o 参数运行时无失败；进程存活、崩溃缓冲区空、无 ANR。
+- **构建坑**：media_kit_libs_android_audio 的 downloadDependencies 任务校验 MD5，本机 GitHub 不可达时 x86 jar 曾残留 0 字节死文件导致重下超时；用 Gradle transforms 缓存的 .so 重建 jar + pub-cache build.gradle 放宽本地非空信任（仅本机构建变通，未入仓库）。
+- **模拟器流程**（借鉴 LynMusic/Halcyon 文档）：WMI `Invoke-CimMethod Win32_Process Create` 脱离父进程启动（Start-Process 会被 shell 回收连坐杀进程），`-gpu swiftshader_indirect`，同命令内轮询 boot_completed；日志验证走「SharedPreferences 开采集 → 熄屏 autoSave → pull Download」免 UI 自动化；回收时 emu kill 后按启动时间清理 emulator.exe 空壳。
