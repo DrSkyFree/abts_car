@@ -19,6 +19,15 @@
 ## 流程备忘
 - analyze/test 全绿后推；**不要手动建 tag**——版本守卫会短路，tag 由 CI softprops 构建成功后自动创建；API PATCH 推送（脚本模板 Temp/push_v1457.ps1）。
 
+## 2026-12-31 v1.4.69 播放全挂回归修复（已实测，待发版 v1.4.70）
+
+- **症状**：v1.4.69 车机上「选中播放无任何反应」；v1.4.68 正常。**严重回归**。
+- **根因**（car1080p 模拟器实测复现）：v1.4.69 把响度补偿 af 链重写为 `lavfi=graph="volume=1.4125"`。该形态 setProperty 时读回一致（`af 读回原始=[lavfi=graph=%13%volume=1.4125]`），但**打开媒体时整链初始化失败**——mpv `precreate_graph` 失败 → `Audio filter initialized failed!` → open 失败 → 播放静默死掉，自动重连再失败，循环。v1.4.68 的旧链 `lavfi=volume=3dB\,...` 实为**解析失败=空链直通**（所以「能播」，但响度补偿从未真正生效过）。
+- **修复**（lib/player/book_player.dart）：响度补偿**彻底脱离 af 滤镜链**，折叠进 mpv 的 `volume` 属性（softvol，音量滑块已在用的成熟路径）：`_effectiveGainPct = 滑杆增益（>100% 渐进曲线）× kLoudnessGainLinear(1.4125)`。实测尝试过的其他形态均不可用：plain `volume=1.4125` 被 af 滤镜表拒绝（`Option af: volume doesn't exist`，mpv 0.35 的 af 表只有 lavfi/scaletempo 等桥接滤镜）；`lavfi-volume=...` 通用桥接同样被拒；`lavfi-bridge=name=volume:opts=...` 的 keyvaluelist 解析失败。
+- **配套修复**：mpv 默认 `volume-max=100`，补偿开启后滑杆 100% 就需要 141，不放开上限会被 mpv **悄悄钳回 100**（补偿静默失效）——`_ensureVolumeMax()` 改为无条件保证 `volume-max ≥ 生效增益`（补偿开关切换后跟随变化，只在值变化时重设）；增益日志新增 mpv 实际接受值（钳制可观测）；`_sliderPctOf` 反解时先除掉补偿倍率。
+- **验证**：`flutter analyze` 0 issue、`flutter test` 36 全过（audio_chain_regression_test.dart 重写为锁死纯函数 `effectiveGainOf` 与重连参数）；car1080p 模拟器实测（注入真实书架数据 BV12QGj6REL3 → 点封面播放）：`增益 100% → 生效 141%；含响度补偿 ×1.4125`、PlaybackState position 前进（29s）、buffered 89s、**日志零错误**。
+- **调试基础设施**（本机一次性，未入仓库）：prefs 注入脚本 `gen_xml.js`（构造 abts_shelf 书架 + abts_af_test_chain 调试钩子，root 下直写 FlutterSharedPreferences.xml）。
+
 ## 2026-12-31 断流「跳回开头又恢复」修复（本地已验证，未发版）
 
 - **根因**（日志 abts-log-20261231-080736）：B 站 CDN 每 ~3 分钟掐断 TCP（7 次 `tcp: ffurl_read returned 0xdfb9b0bb` = AVERROR_EOF，已验算）；`_seekToResume` 旧流程 seek→play→等 600ms 才校验落点，首次 seek 被忽略时 play() 从 0 起播数百 ms 再补 seek 跳回——即用户听到的「跳到开头又立马恢复原进度」；重连窗口 position 归零还会让进度条/通知闪 00:00。
@@ -42,3 +51,23 @@
 - **验证**：`flutter analyze` 0 issue、`flutter test` 35 全过（新增 test/audio_chain_regression_test.dart 9 个用例锁死链形态与重连参数）；car1080p 模拟器实测日志：`af 滤镜链 → [lavfi=graph="volume=1.4125"]（读回一致）`——读回校验确认 mpv 实际生效；旧解析错误归零；stream-lavf-o 参数运行时无失败；进程存活、崩溃缓冲区空、无 ANR。
 - **构建坑**：media_kit_libs_android_audio 的 downloadDependencies 任务校验 MD5，本机 GitHub 不可达时 x86 jar 曾残留 0 字节死文件导致重下超时；用 Gradle transforms 缓存的 .so 重建 jar + pub-cache build.gradle 放宽本地非空信任（仅本机构建变通，未入仓库）。
 - **模拟器流程**（借鉴 LynMusic/Halcyon 文档）：WMI `Invoke-CimMethod Win32_Process Create` 脱离父进程启动（Start-Process 会被 shell 回收连坐杀进程），`-gpu swiftshader_indirect`，同命令内轮询 boot_completed；日志验证走「SharedPreferences 开采集 → 熄屏 autoSave → pull Download」免 UI 自动化；回收时 emu kill 后按启动时间清理 emulator.exe 空壳。
+
+## 2026-12-31 v1.4.69 已发布（CI run 52987437931 成功）
+
+- **Release**：https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.69，arm64-v8a + x86_64 双 APK，签名不变可覆盖安装。
+- **版本号**：pubspec.yaml `1.4.69+78` 与 lib/core/app_meta.dart `1.4.69` 同步升级（「检查更新」比对依赖两者一致）。
+- **提交**：df083e4（af 链根治+透明重连+日志单位）、1a81d2a（MT8666 车机优化）、c40c8d2（升版本）、4818a6a（HANDOFF 记录）。
+- **遗留**：ci 修复更新日志 shallow clone 问题的提交 c580f05 已本地提交，GitHub 连接不可达暂未推送——网络恢复后 `git push origin main` 即可（版本守卫会因 tag v1.4.69 已存在而跳过构建，不会产生新 Release）。
+
+## 2027-01-01 音质排查结论：mpv volume 是三次方曲线（已实测修复，待发版 v1.4.70）
+
+- **根因**（mpv 0.35.1 源码实证，内置 libmpv = mpv 0.35.1-dirty）：`player/audio.c:168-169` `audio_update_volume()` 里 `gain = pow(softvol_volume / 100.0, 3)` —— **mpv 的 volume 属性是三次方曲线**，不是线性倍率。v1.4.69 把线性倍率当 volume 下发（`setVolume(141)` 想要 +3dB），实际被立方放大成 1.4125³ = **2.82×（+9dB）**，响度补偿严重超放大，动态被压扁发闷且大动态处硬削波破音。
+- **增益作用链**：`ao_set_gain` → `audio/out/buffer.c:170` `ao_post_process_data` → `audio/out/ao.c:618` `process_plane`：`MUL_GAIN_f` = `MPCLAMP(x*gain, -1.0, 1.0)` / `MUL_GAIN_i` 钳到 INT16 边界 —— **逐样本硬钳位，无 limiter/compressor**。
+- **关键事实澄清**：`volume-max`（softvol_max，默认 130，范围 100~1000）**不参与 property 写入钳制**——`mpv_set_property` → `mp_property_do` → `SET_NODE` → `m_option_set_node_or_string` → `float_set` → `double_set` → `clamp_double`，按 `volume` 自身范围 M_RANGE(-1,1000) 钳制；`softvol_max` 全源码仅 2 处引用（选项定义 + 受限类型上限）。
+- **修复**（lib/player/book_player.dart）：新增顶层纯函数 `volumeValueForGain(gain)`（反解三次方：`pow(gain, 1/3) * 100`）与 `gainFromVolumeValue(v)`（正向三次方），全部下发路径改走 volume 值域：`_applyVolume`（滑杆增益 × 响度补偿 → 反解下发）、`_ensureVolumeMax`（上限口径改为「最大可能的 volume 值」= 130）、`_duckVolume`/`_probeDuckStart`（压低在**线性增益域**做 ×0.3 再反解，否则属性值 ×0.3 实际只降到 0.3³=2.7% 近静音）、`_probeDuckEnd`/`_resetProbeDuck`/`_restoreVolumeIfDucked`（存/还原的都是 volume 值）、`_sliderPctOf`（先开三次方根还原线性增益再反解渐进曲线，新增纯函数 `sliderPctForGain`）。
+- **顺带修掉的假象**：media_kit 的 `state.volume` 由属性观察回调**异步**回填（`real.dart:1619-1626`），setVolume 后立刻读拿到的是上一次的旧值——这正是旧日志里「mpv 实际 100」的来源。改用 `NativePlayer.getProperty('volume')` 同步读回（新增 `_readMpvVolumeValue`），并引入 `_volumeValue` 作为闪避/还原的唯一真源。
+- **验证**：`flutter analyze` 0 issue；`flutter test` **55 全过**（基线 36 → 新增 19 条，锁死三次方反解往返一致性、duck 换算、滑杆反解）；car1080p 模拟器实测（注入真实书架 BV12QGj6REL3 → 点封面播放）：
+  - 滑杆 100% + 补偿开 → `增益 100% → 线性 141%；含响度补偿 ×1.4125 → mpv volume 112.20（实际 112.20）`（实际增益恰为 1.4125 = 真 +3dB），PlaybackState state=3、position 46500→57000ms 前进，**日志零 ERROR/零 WARN**；
+  - 滑杆 200% + 补偿开 → `增益 200% → 线性 219%；… → mpv volume 129.85（实际 129.85）`（实际增益 2.18875，恰好落在 mpv 默认上限 130 内），播放正常，零 ERROR/WARN。
+- **听感变更（发版说明必写）**：修正后滑杆 >100% 会比 v1.4.69 **明显变轻**（此前是三次方超放大），属预期修正。
+- **音质边界（本构建无 limiter/compressor/loudnorm）**：softvol 是硬削波，+3dB 对有声书语音（峰值通常 -6~-3dBFS）大多安全，但热母带/大动态素材仍可能削波。

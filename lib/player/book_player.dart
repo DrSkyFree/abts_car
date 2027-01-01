@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
@@ -40,43 +41,32 @@ enum ShelfPlayOutcome { ok, bookGone, loadFailed }
 /// 写 `volume=3dB` 必然解析失败，只能给线性倍率。
 const double kLoudnessGainLinear = 1.4125;
 
-/// 构建 mpv 的 af 滤镜链。
+/// mpv softvol 曲线指数：volume 属性值 → 实际线性增益是三次方。
 ///
-/// 形态说明（均由 mpv / FFmpeg 源码实证）：
-/// - mpv 的 lavfi 只认具名参数 `graph=`（DOCS/man/af.rst:264 `lavfi=graph`、
-///   vf.rst:399 `lavfi=graph[:sws-flags[:o=opts]]`），位置参数会被当成
-///   lavfi 的子选项 → 「Error parsing option volume (option not found)」；
-/// - af 属性是**整体替换**语义，解析失败则整条链不生效（响度补偿静默丢失）；
-/// - graph 内部用 `"` 包裹，mpv 的 read_subparam 会保护其中的 `:` `,` `=`
-///   分隔符（DOCS/man/vf.rst:433 官方示例 lavfi=graph="gradfun=radius=30:..."）。
+/// mpv 0.35.1 的 player/audio.c:168-169 `audio_update_volume`：
+///   gain = pow(softvol_volume / 100, 3)
+/// —— 所以 volume=141 不是「+3dB（1.4125×）」，而是 1.4125³ = 2.82×
+/// （+9dB）；直接写线性倍率会**超放大**。
+/// 依据：mpv-0.35.1/player/audio.c:168-169。
+const double kMpvVolumeCurveExponent = 3.0;
+
+/// 闪避/探测压低的线性增益倍率（压到三成）。
+const double kDuckGainFactor = 0.3;
+
+/// 目标线性增益 → 应下发给 mpv 的 volume 属性值（反解三次方曲线）。
 ///
-/// 滤镜取舍：本 App 内置的 media_kit_libs_android_audio 所带 libmpv.so
-/// **未编入 alimiter / acompressor / loudnorm / dynaudnorm**（对 Gradle 缓存内
-/// arm64-v8a libmpv.so 做 strings 全量普查：volume / equalizer / anull /
-/// aresample 命中，alimiter / acompressor / loudnorm 命中数为 0；同法控制组
-/// overlay=21、scale=189 证明检测法有效），故压缩器与限幅器即使语法正确
-/// 也会 No such filter。响度补偿改由 volume 滤镜单独承担。
-String buildAfChain({required bool loudnessComp}) {
-  final graph = loudnessComp
-      ? 'volume=$kLoudnessGainLinear'
-      : 'volume=1.0';
-  return 'lavfi=graph="$graph"';
+/// gain ≤ 0 时返回 0（静音）。gain=1.4125 → 112.19，mpv 实际增益
+/// 恰为 1.4125（+3dB），不再被三次方放大成 +9dB。
+double volumeValueForGain(double gain) {
+  if (gain <= 0) return 0;
+  return (math.pow(gain, 1.0 / kMpvVolumeCurveExponent) * 100).toDouble();
 }
 
-/// 校验 mpv 读回的 af 属性是否与期望一致。
-///
-/// media_kit 的 setProperty 忽略 mpv_set_property_string 的返回码，解析失败
-/// 不抛异常，只能靠读回属性判断链是否真的生效。
-/// mpv 读回时按 print_obj_settings_list 序列化：属性名原样，参数若含非
-/// NAMECH 字符会被转义成 `%长度%字符串`（options/m_option.c append_param），
-/// 因此这里比对的是「是否含 lavfi 与 volume 滤镜」而非全等。
-bool afChainMatches(String readback, {required bool loudnessComp}) {
-  if (readback.trim().isEmpty) return false;
-  if (!readback.contains('lavfi')) return false;
-  if (!readback.contains('volume')) return false;
-  if (!loudnessComp) return true;
-  // 读回可能是转义形式 %11%volume=1.4125，数字本身仍应可见
-  return readback.contains('1.4125');
+/// mpv volume 属性值 → 实际线性增益（三次方曲线正向）。
+double gainFromVolumeValue(double volumeValue) {
+  final g = volumeValue / 100.0;
+  if (g <= 0) return 0;
+  return math.pow(g, kMpvVolumeCurveExponent).toDouble();
 }
 
 /// mpv 的 stream-lavf-o 参数（FFmpeg http 协议层重连策略）。
@@ -208,12 +198,14 @@ class BookPlayer extends ChangeNotifier {
   /// 超过该休眠时长视为车辆熄火过，禁止自动续播
   static const Duration _sleepGap = Duration(seconds: 60);
 
-  /// 闪避音量下限（已接近静音就不再压低）
-  static const double _duckedVolume = 0.05;
+  /// 闪避增益下限（已接近静音就不再压低）。
+  /// 单位是**线性增益**（不是 mpv volume 属性值）：≤5% 即视为近静音。
+  static const double _duckGainFloor = 0.05;
 
   /// 是否正在闪避（提示音期间压低音量）
   bool _ducking = false;
-  double _volumeBeforeDuck = 1.0;
+  /// 闪避前的 mpv volume 属性值（还原时原样写回，0 表示无待还原值）
+  double _volumeBeforeDuck = 0.0;
 
   /// 短暂打断窗口：TRANSIENT 先 duck 到 30% 继续播放，超过该时长还没
   /// GAIN 才真正 pause。导航播报 1-3s 内必然 GAIN，来电/语音助手 5s+
@@ -250,7 +242,8 @@ class BookPlayer extends ChangeNotifier {
   /// 探测压低（usage 轮询通道）：导航播报与音乐模式助手 TTS 共用。
   /// 计数语义：两路同时活跃只压一次，全部结束才还原，避免互相覆盖。
   int _probeDuckCount = 0;
-  double _probeVolumeBefore = 1.0;
+  /// 探测压低前的 mpv volume 属性值（还原时原样写回，0 表示无待还原值）
+  double _probeVolumeBefore = 0.0;
 
   Player get player => _player;
   Book? get book => _book;
@@ -330,7 +323,12 @@ class BookPlayer extends ChangeNotifier {
   static const double maxVolumePct = 2.0;
   static const _prefVolume = 'abts_volume';
   double _volumePct = 1.0;
+  /// 当前下发给 mpv 的 volume 属性值（0~130+）——闪避/还原的唯一真源。
+  /// 不用 `_player.state.volume`：那是 media_kit 属性观察回调异步回填的
+  /// 陈旧值（setVolume 后立刻读会拿到上一次的旧值）。
+  double _volumeValue = 100.0;
   bool _volumeMaxRaised = false;
+  int _volumeMaxValue = -1; // 已设置的 volume-max 值（变化才重设）
 
   double get volumePct => _volumePct;
 
@@ -350,7 +348,7 @@ class BookPlayer extends ChangeNotifier {
     } catch (e) {
       debugPrint('[BookPlayer] load loudness comp failed: $e');
     }
-    await _applyAudioFilters();
+    await _applyVolume();
   }
 
   Future<void> setLoudnessComp(bool v) async {
@@ -363,47 +361,8 @@ class BookPlayer extends ChangeNotifier {
       'Player',
       '响度补偿 → ${v ? "开（+3dB，线性 $kLoudnessGainLinear）" : "关（原始直出）"}',
     );
-    await _applyAudioFilters();
+    await _applyVolume();
     notifyListeners();
-  }
-
-  /// 音频滤镜链：响度补偿（+3dB，线性 1.4125）。
-  ///
-  /// 原设计含「轻压缩器 → 限幅器」两段，但本 App 内置 libmpv.so 未编入
-  /// acompressor / alimiter（strings 普查实证），留着只会让整条链解析失败
-  /// 而全链失效，故移除；响度补偿改由 volume 滤镜单独承担。
-  /// mpv 的 af 属性是整体替换语义，重设无残留。
-  Future<void> _applyAudioFilters() async {
-    try {
-      final p = _player.platform;
-      if (p is NativePlayer) {
-        // 链形态：mpv 的 lavfi 只认具名参数 graph=（DOCS/man/af.rst:264
-        // `lavfi=graph`、vf.rst:399），写成位置参数 lavfi=volume=... 会被
-        // 解析成 lavfi 的子选项 volume → 「option not found」→ 整条 af 链
-        // 静默失效（af 是整体替换语义）。graph 值用 " 包裹，mpv 的
-        // read_subparam 会保护其中的 : , = 分隔符（vf.rst:433 官方示例）。
-        final chain = buildAfChain(loudnessComp: _loudnessComp);
-        await p.setProperty('af', chain);
-        // 读回校验：media_kit 的 setProperty 忽略 mpv 返回码，解析失败不会
-        // 抛异常，只能靠读回属性确认链真的生效了。
-        final actual = await p.getProperty('af');
-        if (!afChainMatches(actual, loudnessComp: _loudnessComp)) {
-          LogCollector.instance.e(
-            'Player',
-            'af 滤镜链未生效（读回=[$actual]，期望=[$chain]），降级为直通',
-          );
-          await p.setProperty('af', '');
-          return;
-        }
-        LogCollector.instance.i(
-          'Player',
-          'af 滤镜链 → [$chain]（读回一致）',
-        );
-      }
-    } catch (e) {
-      debugPrint('[BookPlayer] apply audio filters failed: $e');
-      LogCollector.instance.w('Player', 'af 滤镜链设置失败: $e');
-    }
   }
 
   /// 载入持久化的音量（启动时调用）
@@ -429,24 +388,39 @@ class BookPlayer extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 应用当前音量：>100% 前先放开 mpv 的 volume-max 上限，
-  /// 否则 setVolume 会被媒体引擎悄悄钳回 100%。
-  /// 高段走渐进增益曲线，并同步轻压缩器进/出滤镜链。
+  /// 应用当前音量：把目标**线性增益**反解成 mpv volume 属性值下发。
+  ///
+  /// 关键：mpv 的 volume 属性是**三次方曲线**（player/audio.c:168-169
+  /// `gain = pow(softvol_volume / 100, 3)`）。直接把线性倍率当 volume
+  /// 下发会被立方放大——写 141 实际是 1.4125³ = 2.82×（+9dB），而不是
+  /// 设计的 +3dB。所以统一走 volumeValueForGain() 反解。
+  ///
+  /// 高段走渐进增益曲线；闪避期间不动实际音量，恢复时按
+  /// _volumeBeforeDuck 还原。
   Future<void> _applyVolume() async {
     try {
-      if (_volumePct > 1.0) await _ensureVolumeMax();
+      // 生效增益（含响度补偿）可能超 100，先保证 volume-max 足够，
+      // 避免其它写入路径（如 set 命令）被上限拒绝。
+      await _ensureVolumeMax();
       // 闪避（降低音量播提示音）期间不动实际音量，恢复时按 _volumeBeforeDuck 还原
       if (_ducking) return;
-      await _player.setVolume(_effectiveGainPct * 100);
-      // 音质诊断线索：滑杆值 → 渐进曲线生效值（只在跨过 5% 档位时记，
-      // 拖动连续滑动不会刷屏）
-      final cur = (_effectiveGainPct * 100).round();
+      final gain = _effectiveGainPct;
+      final vol = volumeValueForGain(gain);
+      await _player.setVolume(vol);
+      _volumeValue = vol;
+      // 音质诊断线索：滑杆值 → 线性生效增益 → mpv volume 属性值
+      // （只在跨过 5% 档位时记，拖动连续滑动不会刷屏）
+      final cur = (gain * 100).round();
       if ((cur - _lastLoggedGain).abs() >= 5) {
         _lastLoggedGain = cur;
+        // 读回 mpv 真实接受的 volume（绕过 media_kit 的陈旧 state.volume）
+        final actual = await _readMpvVolumeValue();
         LogCollector.instance.i(
           'Player',
-          '增益 ${(_volumePct * 100).round()}% → 生效 $cur%'
-              '${_loudnessComp ? "；af 链含响度补偿 +3dB" : "；af 链响度补偿关"}',
+          '增益 ${(_volumePct * 100).round()}% → 线性 $cur%'
+              '${_loudnessComp ? "；含响度补偿 ×1.4125" : "；响度补偿关"}'
+              ' → mpv volume ${vol.toStringAsFixed(2)}'
+              '（实际 ${actual.toStringAsFixed(2)}）',
         );
       }
     } catch (e) {
@@ -454,24 +428,63 @@ class BookPlayer extends ChangeNotifier {
     }
   }
 
-  /// 高段增益渐进曲线：>100% 后按 55% 斜率递增。
-  /// 120%→111%，150%→127.5%，200%→155%。峰值触顶频率大幅下降，
-  /// 限幅器从持续压顶变偶发兜底，消除高增益下的发闷感（音质修正）。
-  double get _effectiveGainPct {
-    if (_volumePct <= 1.0) return _volumePct;
-    return 1.0 + (_volumePct - 1.0) * 0.55;
+  /// 读取 mpv 当前实际的 volume 属性值（绕过 media_kit 的陈旧 state.volume）。
+  ///
+  /// media_kit 的 state.volume 由属性观察回调**异步**回填
+  /// （real.dart:1619-1626），setVolume 之后立刻读拿到的是上一次的旧值
+  /// ——这正是旧日志里「mpv 实际 100」的假象来源。
+  Future<double> _readMpvVolumeValue() async {
+    try {
+      final p = _player.platform;
+      if (p is NativePlayer) {
+        final raw = await p.getProperty('volume');
+        final v = double.tryParse(raw.trim());
+        if (v != null) return v;
+      }
+    } catch (e) {
+      debugPrint('[BookPlayer] read mpv volume failed: $e');
+    }
+    return _volumeValue;
   }
+
+  /// 限幅器从持续压顶变偶发兜底，消除高增益下的发闷感（音质修正）。
+  /// 当前生效总增益 = 滑杆增益（>100% 走渐进曲线）× 响度补偿（+3dB）。
+  ///
+  /// 响度补偿走 mpv 的 volume 属性（softvol，在音频链内生效）——
+  /// 不再用 af 滤镜链：实测内置 libmpv（mpv 0.35.1-dirty）下
+  /// `lavfi=graph="volume=1.4125"` 在打开媒体时整链初始化失败
+  /// （Audio filter initialized failed! → 播放静默死掉，v1.4.69 回归），
+  /// plain `volume=...` 又被 af 滤镜表拒绝（Option af: volume doesn't exist）。
+  /// volume 属性是 App 音量滑块已在用的成熟路径，折叠进来零风险。
+  /// 纯函数版总增益（测试可直达）：滑杆增益 × 响度补偿。
+  static double effectiveGainOf(double volumePct, bool loudnessComp) {
+    var g = volumePct <= 1.0 ? volumePct : 1.0 + (volumePct - 1.0) * 0.55;
+    if (loudnessComp) g *= kLoudnessGainLinear;
+    return g;
+  }
+
+  double get _effectiveGainPct => effectiveGainOf(_volumePct, _loudnessComp);
 
   int _lastLoggedGain = -100; // 增益日志去重（≥5% 档位差才记）
 
   /// 放开 mpv 音量上限（只做一次）
+  /// 上限口径 = **最大可能下发的 volume 属性值**（不是线性增益）。
+  ///
+  /// mpv 的 volume 属性范围是 M_RANGE(-1, 1000)（options/options.c:636），
+  /// volume-max 默认 130（options/options.c:972）。滑杆满格 200% + 响度
+  /// 补偿时目标增益 2.18875 → 需要 volume 值 129.85，取整 130。
+  /// 补偿开关切换后上限也要跟着变（只在值变化时重设）。
   Future<void> _ensureVolumeMax() async {
-    if (_volumeMaxRaised) return;
+    final want = volumeValueForGain(
+          effectiveGainOf(maxVolumePct, _loudnessComp),
+        ).ceil();
+    if (_volumeMaxRaised && _volumeMaxValue == want) return;
     try {
       final p = _player.platform;
       if (p is NativePlayer) {
-        await p.setProperty('volume-max', '${(maxVolumePct * 100).round()}');
+        await p.setProperty('volume-max', '$want');
         _volumeMaxRaised = true;
+        _volumeMaxValue = want;
       }
     } catch (e) {
       debugPrint('[BookPlayer] set volume-max failed: $e');
@@ -1134,14 +1147,21 @@ class BookPlayer extends ChangeNotifier {
   }
 
   /// 短暂提示音（CAN_DUCK）：压低音量到 ×0.3，结束后由 onFocusGained 还原
+  ///
+  /// 压低在**线性增益**域做（×0.3），再经 volumeValueForGain() 反解成
+  /// mpv volume 属性值——因为 mpv 的 volume 是三次方曲线，直接把属性值
+  /// 乘 0.3 实际只降到 0.3³ = 2.7%（几乎静音）。
   Future<void> _duckVolume() async {
     if (_ducking || !_player.state.playing) return;
     if (_probeDuckCount > 0) return; // 探测压低已生效，还原路径由探测侧走
-    final v = _player.state.volume;
-    if (v <= _duckedVolume) return;
+    final v = _volumeValue;
+    final gain = gainFromVolumeValue(v);
+    if (gain <= _duckGainFloor) return;
     _ducking = true;
     _volumeBeforeDuck = v;
-    await _player.setVolume(v * 0.3);
+    final ducked = volumeValueForGain(gain * kDuckGainFactor);
+    await _player.setVolume(ducked);
+    _volumeValue = ducked;
   }
 
   /// 探测压低（usage 探测，焦点事件失明时的独立通道）：
@@ -1155,13 +1175,16 @@ class BookPlayer extends ChangeNotifier {
     _probeDuckCount++;
     if (_probeDuckCount > 1) return;
     if (_ducking) return;
-    final v = _player.state.volume;
-    if (v <= _duckedVolume) return;
+    final v = _volumeValue;
+    final gain = gainFromVolumeValue(v);
+    if (gain <= _duckGainFloor) return;
     _probeVolumeBefore = v;
-    await _player.setVolume(v * 0.3);
+    final ducked = volumeValueForGain(gain * kDuckGainFactor);
+    await _player.setVolume(ducked);
+    _volumeValue = ducked;
     LogCollector.instance.i(
       'Player',
-      '探测压低：滑杆音量 ${_sliderPctOf(v)}% → ${_sliderPctOf(v * 0.3)}%',
+      '探测压低：滑杆音量 ${_sliderPctOf(v)}% → ${_sliderPctOf(ducked)}%',
     );
   }
 
@@ -1171,9 +1194,10 @@ class BookPlayer extends ChangeNotifier {
     if (_probeDuckCount > 0) return;
     if (_ducking) return;
     final v = _probeVolumeBefore;
-    _probeVolumeBefore = 1.0;
-    if (v > 0 && v != 1.0) {
+    _probeVolumeBefore = 0.0;
+    if (v > 0) {
       await _player.setVolume(v);
+      _volumeValue = v;
       LogCollector.instance.i(
         'Player',
         '探测还原：滑杆音量 → ${_sliderPctOf(v)}%',
@@ -1181,19 +1205,26 @@ class BookPlayer extends ChangeNotifier {
     }
   }
 
-  /// 把 mpv 实际音量倍率换算回滑杆百分比（与用户看到的滑杆一致）。
+  /// 线性增益（含响度补偿）→ 滑杆百分比（纯函数，测试可直达）。
   ///
-  /// mpv 的 volume 是 0~100+ 的倍率（100 = 原始音量），而 App 的滑杆
-  /// 是 0~200% 且 >100% 走渐进曲线（_effectiveGainPct），两者不是线性
-  /// 对应关系。这里按渐进曲线反解，_effectiveGainPct ≤100% 的区段则
-  /// 直接线性映射。
-  int _sliderPctOf(double mpvVolume) {
-    // mpv 倍率 → 线性增益（mpv 100 = 1.0）
-    final gain = mpvVolume / 100.0;
-    if (gain <= 1.0) return (gain * 100).round();
-    // 反解 _effectiveGainPct：gain = 1 + (pct - 1) * 0.55
-    final pct = 1.0 + (gain - 1.0) / 0.55;
-    return (pct * 100).round();
+  /// App 滑杆是 0~200% 且 >100% 走渐进曲线（effectiveGainOf），与线性
+  /// 增益不是线性对应：先除掉响度补偿倍率，再反解渐进曲线；
+  /// ≤100% 的区段直接线性映射。
+  static double sliderPctForGain(double gain, bool loudnessComp) {
+    var g = gain;
+    if (loudnessComp) g /= kLoudnessGainLinear;
+    if (g <= 1.0) return g * 100;
+    // 反解渐进曲线：gain = 1 + (pct - 1) * 0.55
+    return (1.0 + (g - 1.0) / 0.55) * 100;
+  }
+
+  /// 把 mpv volume 属性值换算回滑杆百分比（与用户看到的滑杆一致）。
+  ///
+  /// mpv 的 volume 属性值 → 线性增益是**三次方**（player/audio.c:168-169），
+  /// 所以这里必须先开三次方根还原线性增益，不能直接除以 100。
+  int _sliderPctOf(double volumeValue) {
+    final gain = gainFromVolumeValue(volumeValue);
+    return sliderPctForGain(gain, _loudnessComp).round();
   }
 
   /// 系统打断暂停时清掉探测压低：暂停期间压低无意义，
@@ -1201,9 +1232,10 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _resetProbeDuck() async {
     _probeDuckCount = 0;
     final v = _probeVolumeBefore;
-    _probeVolumeBefore = 1.0;
-    if (!_ducking && v > 0 && v != 1.0) {
+    _probeVolumeBefore = 0.0;
+    if (!_ducking && v > 0) {
       await _player.setVolume(v);
+      _volumeValue = v;
     }
   }
 
@@ -1410,6 +1442,7 @@ class BookPlayer extends ChangeNotifier {
     _ducking = false;
     if (_volumeBeforeDuck > 0) {
       await _player.setVolume(_volumeBeforeDuck);
+      _volumeValue = _volumeBeforeDuck;
     }
   }
 
