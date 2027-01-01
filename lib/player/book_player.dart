@@ -932,8 +932,12 @@ class BookPlayer extends ChangeNotifier {
     );
   }
 
-  /// 用户操作过界面（触屏按下 / 按键）：允许播放
+  /// 用户操作过界面（触屏按下 / 按键）：允许播放。
+  /// 已开门直接返回：全局 Listener 每次触屏都走到这里，去重避免
+  /// 每次触摸都双写 prefs+marker（真车实测 100s 内 160 条 persist，
+  /// 磨损存储并刷爆日志关键 buffer，挤掉熄火决策链取证）。
   void markUserActive() {
+    if (_playAllowed) return;
     _playAllowed = true;
     unawaited(_persistPlayAllowed());
   }

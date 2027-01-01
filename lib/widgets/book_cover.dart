@@ -1,5 +1,7 @@
 import 'dart:ui';
 
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -49,70 +51,87 @@ class BookCover extends StatelessWidget {
   static const _httpHeaders = httpHeaders;
 
   @override
+  @override
   Widget build(BuildContext context) {
-    final radius = borderRadius;
-    final src = normalize(url);
-    // 解码宽度：显式指定优先；否则按显示宽度 × 设备像素比推导，
-    // 并封顶 512px（车机屏幕上再大也看不出差别，内存却差很多）。
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final logicalW = width ?? 160.0;
-    final decodeW = memCacheWidth ??
-        (logicalW * dpr).round().clamp(64, 512);
-    if (src.isEmpty) {
-      return ClipRRect(borderRadius: radius, child: _fallback());
-    }
-    if (fit == BoxFit.contain) {
-      return ClipRRect(
-        borderRadius: radius,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 底层：同封面做模糊放大背景，半透明填充 contain 的留白
-            Positioned.fill(
-              child: Opacity(
-                opacity: 0.4,
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                  child: CachedNetworkImage(
-                    imageUrl: src,
-                    fit: BoxFit.cover,
-                    httpHeaders: _httpHeaders,
-                    memCacheWidth: decodeW,
-                    placeholder: (_, _) => _placeholderBase(),
-                    errorWidget: (_, _, _) => _placeholderBase(),
+    return LayoutBuilder(builder: (context, constraints) {
+      final radius = borderRadius;
+      final src = normalize(url);
+      // 解码宽度推导（v1.4.71 修正发糊回归）：
+      // 1) 显式 memCacheWidth 优先（特殊场景强制）；
+      // 2) 显示尺寸 = 显式 width/height > 布局约束（StackFit.expand/
+      //    fill 等未传宽高的用法从这里拿真实显示尺寸）> 160 兜底；
+      // 3) 解码宽度 = 显示长边 × dpr，clamp [64, 1024]。
+      //    封顶从 512 提到 1024：车机横屏播放页圆形封面/书架大卡片
+      //    显示边长可达 600px+，旧逻辑回退 160px 解码再放大 4 倍发糊
+      //    （v1.4.45 无解码上限，v1.4.70 真车回归）；1024 与 B 站原图
+      //    （多 ≤1200px）视觉无损。小图仍按显示尺寸解码，内存优化保留。
+      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+      final double dispW = width ??
+          (constraints.maxWidth.isFinite && constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : 160.0);
+      final double dispH = height ??
+          (constraints.maxHeight.isFinite && constraints.maxHeight > 0
+              ? constraints.maxHeight
+              : dispW);
+      final decodeW = memCacheWidth ??
+          (math.max(dispW, dispH) * dpr).round().clamp(64, 1024);
+      if (src.isEmpty) {
+        return ClipRRect(borderRadius: radius, child: _fallback());
+      }
+      if (fit == BoxFit.contain) {
+        return ClipRRect(
+          borderRadius: radius,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 底层：同封面做模糊放大背景，半透明填充 contain 的留白
+              Positioned.fill(
+                child: Opacity(
+                  opacity: 0.4,
+                  child: ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+                    child: CachedNetworkImage(
+                      imageUrl: src,
+                      fit: BoxFit.cover,
+                      httpHeaders: _httpHeaders,
+                      memCacheWidth: decodeW,
+                      placeholder: (_, _) => _placeholderBase(),
+                      errorWidget: (_, _, _) => _placeholderBase(),
+                    ),
                   ),
                 ),
               ),
-            ),
-            // 上层：完整显示原图
-            Positioned.fill(
-              child: CachedNetworkImage(
-                imageUrl: src,
-                fit: BoxFit.contain,
-                httpHeaders: _httpHeaders,
-                memCacheWidth: decodeW,
-                placeholder: (_, _) => _placeholderTop(),
-                errorWidget: (_, _, _) => _placeholderTop(),
+              // 上层：完整显示原图
+              Positioned.fill(
+                child: CachedNetworkImage(
+                  imageUrl: src,
+                  fit: BoxFit.contain,
+                  httpHeaders: _httpHeaders,
+                  memCacheWidth: decodeW,
+                  placeholder: (_, _) => _placeholderTop(),
+                  errorWidget: (_, _, _) => _placeholderTop(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+        );
+      }
+      // cover / fill / 其他：直接按 fit 渲染（fill 拉伸填满，cover 裁剪填满）
+      return ClipRRect(
+        borderRadius: radius,
+        child: CachedNetworkImage(
+          imageUrl: src,
+          width: width,
+          height: height,
+          fit: fit,
+          httpHeaders: _httpHeaders,
+          memCacheWidth: decodeW,
+          placeholder: (_, _) => _placeholderTop(),
+          errorWidget: (_, _, _) => _fallback(),
         ),
       );
-    }
-    // cover / fill / 其他：直接按 fit 渲染（fill 拉伸填满，cover 裁剪填满）
-    return ClipRRect(
-      borderRadius: radius,
-      child: CachedNetworkImage(
-        imageUrl: src,
-        width: width,
-        height: height,
-        fit: fit,
-        httpHeaders: _httpHeaders,
-        memCacheWidth: decodeW,
-        placeholder: (_, _) => _placeholderTop(),
-        errorWidget: (_, _, _) => _fallback(),
-      ),
-    );
+    });
   }
 
   Widget _placeholderBase() => Container(color: AppTheme.surfaceHigh);
