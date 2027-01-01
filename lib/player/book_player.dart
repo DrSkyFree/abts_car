@@ -226,6 +226,12 @@ class BookPlayer extends ChangeNotifier {
   bool _pausedByCall = false;
   bool _pausedByAssistant = false;
 
+  /// 挂起来源标记：true = 音乐流抢占型挂起（MusicWatch 通道，来源未知——
+  /// 可能是助手也可能是导航巡航），音乐流恢复（musicActive）可作为结束
+  /// 信号；false = 助手 TTS/麦克风/焦点 TRANSIENT 挂起，恢复只信 idle
+  /// 探测（isMusicActive 在助手会话期间抖动，v1.4.56 实锤）。
+  bool _suspendedByStreamGrab = false;
+
   /// 听书模式分流依据：来电查 TelephonyManager；导航播报走 CAN_DUCK
   /// （duck 压低音量）；语音助手走 LOSS_TRANSIENT（立即暂停）。
 
@@ -796,7 +802,8 @@ class BookPlayer extends ChangeNotifier {
       // 听书模式用于助手暂停/续播，音乐模式用于导航与助手压低音量、
       // musicActive 兜底；被打断挂起期间保持轮询，用户手动暂停/熄火才关闭
       unawaited(
-        AudioFocus.instance.setMusicWatch(playing || _pausedByInterruption),
+        AudioFocus.instance.setMusicWatch(playing || _pausedByInterruption ||
+            _pausedByAssistant || _pausedByCall),
       );
     });
     _player.stream.buffering.listen((final buffering) {
@@ -905,7 +912,11 @@ class BookPlayer extends ChangeNotifier {
       }
       ..onCallEnded = () {
         // 两种模式：来电结束 → 恢复播放（GAIN 事件兜底）
-        if (!_pausedByCall || !_pausedByInterruption) return;
+        // 先无条件清 _pausedByCall：通话发生在用户暂停期间时，旧逻辑
+        // 的双条件守卫会让该标记永久残留 → 之后 resume() 全部被拒（挂死）
+        if (!_pausedByCall) return;
+        _pausedByCall = false;
+        if (!_pausedByInterruption) return; // 打断前用户已自行暂停 → 不自动恢复
         LogCollector.instance.i('Player', '来电结束 → 恢复播放（$_focusMode 模式）');
         unawaited(_resumeFromInterruption());
       }
@@ -986,8 +997,9 @@ class BookPlayer extends ChangeNotifier {
     // 熄火即退出场景：进程可能随 Activity 销毁被杀，日志立即静默自动保存（best-effort）
     unawaited(LogCollector.instance.autoSave());
     _playAllowed = false;
-    _pausedByInterruption = false;
-    _assistantFailsafeTimer?.cancel();
+    // 熄火后不允许自动恢复：清掉全部挂起残留（此前只清 _pausedByInterruption，
+    // 助手挂起 _pausedByAssistant 残留 → 亮屏后点击播放被守卫拒绝且无法自愈）
+    _clearInterruptionSuspension();
     await _persistPlayAllowed();
     if (_player.state.playing) {
       await pause();
@@ -1308,6 +1320,8 @@ class BookPlayer extends ChangeNotifier {
   /// 缓冲瞬断防误判：3s 后复查仍无音乐流、且确在播放中，才按助手唤醒暂停。
   Future<void> _onMusicStreamLost() async {
     if (_focusMode != 'listen') return;
+    // 有挂起的恢复计时先取消：本流又被抢占（巡航连播）时不让旧恢复落空
+    _assistantResumeTimer?.cancel();
     if (!_player.state.playing) {
       LogCollector.instance.i(
         'MusicWatch',
@@ -1327,6 +1341,7 @@ class BookPlayer extends ChangeNotifier {
     _assistantResumeTimer?.cancel();
     _armAssistantFailsafe();
     _pausedByAssistant = true;
+    _suspendedByStreamGrab = true;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
   }
@@ -1353,12 +1368,15 @@ class BookPlayer extends ChangeNotifier {
   /// 助手交互导致听书暂停（共用路径）：不放弃焦点，等待恢复事件续播
   Future<void> _pauseForAssistant(String reason) async {
     if (_focusMode != 'listen') return;
+    // 无论是否已在播放都先取消挂起的恢复计时：防止上一会话的 2s 恢复
+    // 落进新会话（助手连续说话时会在 TTS 间隙错误起播）
+    _assistantResumeTimer?.cancel();
     if (!_player.state.playing) return;
     if (_pausedByCall) return;
     LogCollector.instance.w('Player', '听书模式：检测到$reason → 暂停');
-    _assistantResumeTimer?.cancel();
     _armAssistantFailsafe();
     _pausedByAssistant = true;
+    _suspendedByStreamGrab = false;
     await _restoreVolumeIfDucked();
     await _pauseForInterruption();
   }
@@ -1384,7 +1402,13 @@ class BookPlayer extends ChangeNotifier {
   void _armAssistantFailsafe() {
     _assistantFailsafeTimer?.cancel();
     _assistantFailsafeTimer = Timer(_assistantFailsafe, () {
-      if (!_pausedByInterruption || _pausedByCall || !_playAllowed) return;
+      // 以 _pausedByAssistant 为权威标记：_pausedByInterruption 可能已被
+      // 用户点击/熄屏合法清掉，只看它会让兜底失效（真车挂死根因之一）
+      // 只兜底「真的因挂起而暂停过」的会话（_pausedByInterruption）：
+      // 用户自行暂停 + 助手抢占的场景不自动续播（用户暂停语义优先）
+      if (!_pausedByInterruption || _pausedByCall || !_playAllowed) {
+        return;
+      }
       LogCollector.instance.w(
         'Player',
         '助手会话超 ${_assistantFailsafe.inSeconds}s 未收到 idle 探测（兜底）→ 强制续播',
@@ -1396,6 +1420,9 @@ class BookPlayer extends ChangeNotifier {
   /// 助手交互结束的续播（共用路径）
   Future<void> _resumeAfterAssistant(String reason) async {
     if (_focusMode != 'listen') return;
+    // 只恢复「真的因挂起而暂停过」的会话（_pausedByInterruption）。
+    // 用户自行暂停后助手抢占的 _pausedByAssistant 不触发自动恢复——
+    // 用户暂停语义优先。挂死已由各清理路径同步清两标记根除。
     if (!_pausedByInterruption) return;
     if (_pausedByCall) {
       LogCollector.instance.i('MusicWatch', '$reason 但来电中 → 等 callEnded');
@@ -1421,7 +1448,7 @@ class BookPlayer extends ChangeNotifier {
       LogCollector.instance.i('MusicWatch', '音乐流恢复但来电中 → 等 callEnded');
       return;
     }
-    if (_pausedByAssistant) {
+    if (_pausedByAssistant && !_suspendedByStreamGrab) {
       LogCollector.instance.i(
         'MusicWatch',
         '音乐流恢复但助手会话未结束（isMusicActive 抖动）→ 忽略，等 idle 探测',
@@ -1527,6 +1554,7 @@ class BookPlayer extends ChangeNotifier {
     _pausedByInterruption = false;
     _pausedByCall = false;
     _pausedByAssistant = false;
+    _suspendedByStreamGrab = false;
     await resume();
   }
 
@@ -1999,10 +2027,26 @@ class BookPlayer extends ChangeNotifier {
   }
 
   // ---------- 播放控制 ----------
+  /// 清掉全部打断挂起标记与挂起计时器（用户显式接管/熄屏收尾共用）。
+  void _clearInterruptionSuspension() {
+    _pausedByInterruption = false;
+    _pausedByAssistant = false;
+    _pausedByCall = false;
+    _suspendedByStreamGrab = false;
+    _assistantResumeTimer?.cancel();
+    _assistantFailsafeTimer?.cancel();
+  }
+
   void togglePlay() {
     final willPlay = !_player.state.playing;
-    _pausedByInterruption = false;
     if (willPlay) {
+      // 用户显式接管 = 逃生门：清掉全部挂起标记与挂起计时器后再续播。
+      // 此前这里只清 _pausedByInterruption 且发生在 resume() 守卫之前——
+      // 助手挂起中点击播放：resume() 被守卫拒绝，_pausedByInterruption 已
+      // 被清空，assistantIdle/failsafe 恢复路径全部失效，播放器永久卡在
+      // 暂停态（真车实锤，只能重启 App）。媒体指令仍走 resumeFromMediaCommand
+      // 的挂起守卫（车机助手会在自己说话时下发 play()），不受影响。
+      _clearInterruptionSuspension();
       unawaited(resume());
     } else {
       unawaited(pause());
@@ -2102,6 +2146,7 @@ class BookPlayer extends ChangeNotifier {
     // 用户/媒体键主动暂停意味着放弃「打断结束自动恢复」，清掉残留标记与定时恢复
     _pausedByAssistant = false;
     _pausedByCall = false;
+    _suspendedByStreamGrab = false;
     _assistantResumeTimer?.cancel();
     _assistantFailsafeTimer?.cancel();
     await _player.pause();

@@ -71,3 +71,12 @@
   - 滑杆 200% + 补偿开 → `增益 200% → 线性 219%；… → mpv volume 129.85（实际 129.85）`（实际增益 2.18875，恰好落在 mpv 默认上限 130 内），播放正常，零 ERROR/WARN。
 - **听感变更（发版说明必写）**：修正后滑杆 >100% 会比 v1.4.69 **明显变轻**（此前是三次方超放大），属预期修正。
 - **音质边界（本构建无 limiter/compressor/loudnorm）**：softvol 是硬削波，+3dB 对有声书语音（峰值通常 -6~-3dBFS）大多安全，但热母带/大动态素材仍可能削波。
+## 2027-01-02 听书模式焦点挂死根治（模拟器复现→修复→回归闭环）
+
+- **症状（真车）**：助手/导航巡航播报后偶发不自动恢复；手动点播放无效；播放器失去响应，须重启 App。
+- **复现回路**：`developmentproject/focusgrabber/`（最小 helper APK，透明+触摸穿透，可指定 usage/时长抢焦点发声）+ car1080p 模拟器。助手场景 = `am start --ei usage 16 --ei ms N`（usage=16 触发 assistantActive/Idle 探测 + TRANSIENT 焦点，与真车同构）。
+- **根因（三处同族挂死）**：①`togglePlay` 在 resume() 守卫**之前**清 `_pausedByInterruption`、又被 `_pausedByAssistant` 守卫拒绝 → assistantIdle/failsafe 全部失效且无逃生门（模拟器 RED 实证，Dart 日志逐条对上）；②`handleScreenOff` 只清 `_pausedByInterruption` 不清 `_pausedByAssistant/_pausedByCall`；③`callEnded` 双条件守卫在「通话发生在用户暂停期间」时让 `_pausedByCall` 永久残留。
+- **修复（lib/player/book_player.dart）**：新增 `_clearInterruptionSuspension()`（清全部挂起标记+计时器）；`togglePlay` 播放方向改走它（用户显式接管=逃生门；媒体指令仍走 resumeFromMediaCommand 守卫，助手下发的 play() 依旧被拒）；`handleScreenOff` 改走它；`callEnded` 先清 `_pausedByCall` 再按 `_pausedByInterruption` 分流；watch 轮询条件补 `_pausedByAssistant/_pausedByCall`；新增 `_suspendedByStreamGrab` 打标（MusicWatch 流抢占型挂起放行 musicActive 恢复，助手 TTS 挂起仍只信 idle，v1.4.56 防抖动语义保留）；`_pauseForAssistant`/`_onMusicStreamLost` 顶部提前取消挂起恢复计时。
+- **守卫策略**：`_resumeAfterAssistant`/failsafe 保持 `!_pausedByInterruption` 严格守卫——「用户自行暂停 + 助手抢占」不自动恢复（用户暂停语义优先）；挂死由清理路径同步清两标记根除，不靠放宽守卫。
+- **回归（终版构建）**：A'' 基线自动恢复 T+20s ✅；B-v4 会话中点播放 T+9s 即恢复且稳态播放 ✅（修复前 RED：点击被拒+idle 到达仍挂死）；C2 会话中熄屏/亮屏/点击恢复 ✅。flutter analyze 0 issue，flutter test 55 全过。
+- **局限**：导航巡航若不经 usage=12（流抢占型）在模拟器不可复现（isMusicActive 同流语义），由 `_suspendedByStreamGrab` 放行 musicActive 恢复 + failsafe 兜底覆盖。
