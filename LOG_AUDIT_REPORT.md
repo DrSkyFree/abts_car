@@ -1,7 +1,7 @@
 # 阿B听书 Car · 日志模块深度审查与采集优化报告
 
 - 日期：2027-01-02（基于 `f642fa7` v1.4.72+81；**已发布 v1.4.73+82**：提交 `f38df3c` + `b7f7e12`，CI run 53247667237 success，Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.73）
-- 后续精修：附录 A（v1.4.73 实测导出复盘暴露的引擎日志冗余/漏记风险修复，本地已验证，**v1.4.74 待发**）
+- 后续精修：附录 A（v1.4.73 实测导出复盘暴露的引擎日志冗余/漏记风险修复，**已发布 v1.4.74+83**：提交 `fc39cfd` + `3edec32`，CI run 53250538321 success，Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.74）
 - 审查对象：`lib/services/log_collector.dart`、`lib/player/book_player.dart`、`lib/services/audio_focus.dart`、`lib/pages/about_page.dart`、`lib/main.dart`、`lib/player/bili_audio_handler.dart`、`lib/services/device_service.dart`、`android/.../NativeLog.kt` / `MainActivity.kt`、media_kit 1.2.6 源
 - 依据：`DEV_HISTORY.md`（盘点至 v1.4.57，为用户原有未跟踪文件，本轮未改动）、`HANDOFF.md`、git 全量 132 条提交、模拟器实测导出日志
 
@@ -265,9 +265,9 @@ App 启动 LogCollector.init()
   | `[Mpv]` W/E | 9 | `tls: mbedtls_ssl_read reported connection reset by peer`、`https: Stream ends prematurely at 33496865, should be 872395166`、`https: Will reconnect at … in 0/1/3 second(s)` ×5、`cplayer: Audio device underrun detected.`、`ffmpeg/demuxer: Packet corrupt (stream = 0, dts = 67538944).` |
   | `[Player] 播放器错误` E | 4 | `tcp: ffurl_read returned 0xffffff92` ×1、`tcp: Connection to tcp://upos-sz-mirrorcos.bilivideo.com:443 failed: Connection timed out` ×3 |
   | `[Player]` W/E（非播放器错误原文） | 3 | `播放器错误 → 尝试自动重连` ×2、`自动重连失败，停止恢复` ×1；另有 `[Reconnect] 失败: …connectTimeout…` |
-  | `[Cache]`/`[Audio]` | 若干 | 故障后 `缓冲开始（缓存余量 0.0s）`、`缓冲恢复（缓存余量 未知）` 等继续记录 |
+  | `[Cache]` | 3 | 故障后 `缓冲开始（缓存余量 0.0s）`、`缓冲恢复（缓存余量 未知）`、`缓冲开始（缓存余量 未知）` 继续记录（`[Audio]` 起播快照在正常播放的 043921 导出中出现；本轮为同媒体恢复，不重复快照） |
 
   **同文重复 [Mpv]↔[Player]：0 条；无害提示残留：0 条。** 即 `tcp:` 类只由 `[Player]` 记一次，TLS/HTTP 提前结束/重连/underrun/包损坏等仅引擎可见的异常完整保留在 `[Mpv]`。
-- **状态**：代码、21 条测试、HANDOFF 记录在工作区；待确认后升 `1.4.74+83` → push → CI → Release。真车 arm64 仍未装车实测。
+- **状态（已发布）**：提交 `fc39cfd`（过滤重构 + 21 条单测 + 文档）、`3edec32`（bump 1.4.73+82 → 1.4.74+83）→ CI run **53250538321** success → tag v1.4.74 → Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.74（2027-01-02T04:55:34Z）。资产：arm64-v8a 27,812,201 字节 sha256 `3a1c58a5a12e69295d205619927ee039278736ca4b2724be0c065b2b2dcae99e`、x86_64 29,678,692 字节 sha256 `8e0af3bfdbffffa8e810ee993e5c4e442f98734eb020d6c7379d2f98dddf6716`，两者 magic 均 `504b0304`。真车 arm64 仍未装车实测。
 
 *报告完。实时进度与更细的实测记录见 HANDOFF.md 对应日期小节。*
