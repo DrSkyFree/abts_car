@@ -1,6 +1,6 @@
 # 阿B听书 Car · 日志模块深度审查与采集优化报告
 
-- 日期：2027-01-02（工作区改动，基于 `f642fa7` v1.4.72+81；未提交、未 push、未发版）
+- 日期：2027-01-02（基于 `f642fa7` v1.4.72+81；**已发布 v1.4.73+82**：提交 `f38df3c` + `b7f7e12`，CI run 53247667237 success，Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.73）
 - 审查对象：`lib/services/log_collector.dart`、`lib/player/book_player.dart`、`lib/services/audio_focus.dart`、`lib/pages/about_page.dart`、`lib/main.dart`、`lib/player/bili_audio_handler.dart`、`lib/services/device_service.dart`、`android/.../NativeLog.kt` / `MainActivity.kt`、media_kit 1.2.6 源
 - 依据：`DEV_HISTORY.md`（盘点至 v1.4.57，为用户原有未跟踪文件，本轮未改动）、`HANDOFF.md`、git 全量 132 条提交、模拟器实测导出日志
 
@@ -11,7 +11,7 @@
 1. **日志骨架是有效的**：双缓冲（普通 3000 / 关键 800）+ 原生独立落盘 + 熄屏自动保存，成功支撑了门闩、焦点、断流、音量几轮攻坚。全库共 **92 处** LogCollector 调用点，覆盖 9 个来源。
 2. **但它只擅长记录「App 自己的决策」，不擅长回答「修复到底有没有生效」**。审查发现 6 个取证盲区 + 1 个权限入口缺陷：mpv 引擎层不可见、无音频链路快照、缓冲水位恒 0s 假数据、导出头无环境、原生尾部被旧会话占满、重复日志无折叠；关于页开日志只查权限位、异常还返回 true，Download 实际写不进去也能「开启成功」。
 3. **本轮已全部处置并实测**：新增 mpv warn/error 采集、起播音频链路快照、真实缓存余量、自证导出头、最近会话原生尾部、高频重复折叠、关键源扩展；并把「开启前校验 Download 写权限、无权限引导授权、授权后才能开启」做成服务层强制闸门 + 页面引导。`flutter analyze` 0 issue、`flutter test` 55 全过、debug APK 构建成功，car1080p 模拟器实测通过（含一次真实 CDN 断流被 `[Mpv]` 完整记录）。
-4. **未验证项**：真车（长安 MT8666 / arm64 发行包）未装车实测；改动未提交、未发版，需用户决定下一步。
+4. **发布状态**：已按用户确认升版本 v1.4.73+82、push main、CI 成功并发布 Release（arm64-v8a 27,812,201 字节 + x86_64 29,678,692 字节双资产，magic 均为 `504b0304`）。**未验证项**：真车（长安 MT8666 / arm64 发行包）未装车实测。
 
 ---
 
@@ -221,7 +221,7 @@ App 启动 LogCollector.init()
 4. **跨零点会话**：原生尾部只取最后日期，跨零点仍在运行的会话会丢失零点前原生行（Dart 日志不受影响）。后续可在 NativeLog 追加启动/会话标记以精确分段。
 5. **守卫静默路径**：v1.4.72 根因已修，但 `_resumeAfterAssistant` 等守卫若未来再拒收，目前仍不会专门记一行；可考虑仅在 failsafe 到期且标记不一致时落一条 W 作为自证（低频）。本轮未加避免噪声。
 6. **自动化测试**：现有 55 条测试全部通过，但未新增针对 LogCollector 折叠/探针/头部格式的单测（其依赖 SharedPreferences、path_provider 与设备路径，需可测试性重构）。本轮以模拟器实测佐证，建议后续抽纯函数补测。
-7. **流程**：改动均在本地工作区。是否提交（建议中文提交信息、作者 `DrSkyFree <93423275+DrSkyFree@users.noreply.github.com>`）、是否升版本/push/tag/Release，均等待用户明确确认；`DEV_HISTORY.md` 为用户原有未跟踪文件，未改动、不应提交。
+7. **流程（已完成）**：提交 `f38df3c`（日志优化 + 权限闸门 + 报告）、`b7f7e12`（bump 1.4.72+81 → 1.4.73+82），作者 `DrSkyFree <93423275+DrSkyFree@users.noreply.github.com>`；push main 后 CI run 53247667237 success，tag v1.4.73 指向 `b7f7e12`，Release 已发布且 body 自动含本次两条提交。`DEV_HISTORY.md` 为用户原有未跟踪文件，未改动、未提交。
 
 ---
 
