@@ -544,15 +544,27 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _logAudioSnapshot() async {
     if (!LogCollector.instance.enabled) return;
     try {
+      // 真车实测（2027-01-02 21:40 导出）：playing 翻转瞬间读属性会拿到
+      // 一整行「未知」——AO/解码器初始化在车机上比模拟器慢得多，
+      // 补读一次 500ms 仍不够。改为**轮询重试**（最多 ~3s），
+      // 拿到首个有效值即停；仍拿不到才记「未知」并附上尝试次数，
+      // 便于区分「属性确实不可用」与「只是读早了」。
+      var codec = await _mpvProp('audio-codec');
+      var params = await _mpvProp('audio-params');
       var out = await _mpvProp('audio-out-params');
-      if (out == null && _player.state.playing) {
-        // AO 初始化略晚于 playing 翻转时补读一次
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        out = await _mpvProp('audio-out-params');
+      var ao = await _mpvProp('current-ao');
+      var attempts = 1;
+      const maxAttempts = 6;
+      const gap = Duration(milliseconds: 500);
+      while (attempts < maxAttempts &&
+          (codec == null || params == null || out == null)) {
+        await Future<void>.delayed(gap);
+        attempts++;
+        codec ??= await _mpvProp('audio-codec');
+        params ??= await _mpvProp('audio-params');
+        out ??= await _mpvProp('audio-out-params');
+        ao ??= await _mpvProp('current-ao');
       }
-      final codec = await _mpvProp('audio-codec');
-      final params = await _mpvProp('audio-params');
-      final ao = await _mpvProp('current-ao');
       final vol = await _mpvProp('volume');
       final vmax = await _mpvProp('volume-max');
       String norm(String? s) =>
@@ -561,7 +573,8 @@ class BookPlayer extends ChangeNotifier {
         'Audio',
         '音频链路快照：解码 ${norm(codec)}｜输入 ${norm(params)}'
             '｜输出 ${norm(out)}${ao != null ? "（AO $ao）" : ""}'
-            '｜volume ${norm(vol)}/max ${norm(vmax)}',
+            '｜volume ${norm(vol)}/max ${norm(vmax)}'
+            "${attempts > 1 ? '（读取重试 $attempts 次）' : ''}",
       );
     } catch (e) {
       debugPrint('[BookPlayer] audio snapshot failed: $e');
@@ -762,11 +775,21 @@ class BookPlayer extends ChangeNotifier {
   Future<void> _logBufferingEvent(bool buffering) async {
     if (!LogCollector.instance.enabled) return;
     var secs = '未知';
-    try {
-      final raw = await _mpvProp('demuxer-cache-duration');
-      final v = raw == null ? null : double.tryParse(raw);
-      if (v != null) secs = '${v.toStringAsFixed(1)}s';
-    } catch (_) {}
+    // 真车实测：缓冲翻转瞬间 demuxer-cache-duration 常读不到（缓存尚未建立
+    // 或刚好耗尽），单次读不到就记「未知」会让卡顿归因失效。短重试几次。
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final raw = await _mpvProp('demuxer-cache-duration');
+        final v = raw == null ? null : double.tryParse(raw);
+        if (v != null) {
+          secs = '${v.toStringAsFixed(1)}s';
+          break;
+        }
+      } catch (_) {}
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
     LogCollector.instance.i(
       'Cache',
       buffering ? '缓冲开始（缓存余量 $secs）' : '缓冲恢复（缓存余量 $secs）',

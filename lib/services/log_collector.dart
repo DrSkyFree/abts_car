@@ -50,6 +50,7 @@ class LogCollector {
     'Reconnect', // 断流重连的放弃/成功/落位偏差（含 I 级成功）
     'Cache', // 缓冲起止翻转（真实水位）/缓存参数降档
     'Audio', // 起播时的解码→输出音频链路快照（音质取证）
+    'Cover', // 封面解码尺寸自证（封面发糊归因：解码不足 vs 原图偏小）
   };
 
   final List<_LogEntry> _entries = [];
@@ -209,7 +210,76 @@ class LogCollector {
   /// 原生行不包含在内（Dart 侧同刻日志仍在正文中）。
   static final RegExp _kNativeDatePrefix = RegExp(r'^\d{2}-\d{2} ');
 
-  Future<List<String>?> _readNativeLogTail([int maxLines = 300]) async {
+  /// 原生日志里周期性重复的行（如 MediaButton 长按/短按的 action=0/1 交替，
+  /// 真车实测每 ~2 小时一组，30 行原生尾部里 26 行是它）会把当次运行真正
+  /// 有价值的原生事件（AudioFocus/MusicWatch/ScreenEvent/Gate 锁门闩）挤到
+  /// 末尾甚至挤出窗口。对同 tag 的重复行做「连续折叠」：保留首次出现，
+  /// 后续同 tag 行只累计次数，最后统一标注。
+  /// 原生日志里周期性重复的行（如 MediaButton 长按/短按的 action=0/1 交替，
+  /// 真车实测每 ~2 小时一组，30 行原生尾部里 26 行是它）会把当次运行真正
+  /// 有价值的原生事件（AudioFocus/MusicWatch/ScreenEvent/Gate 锁门闩）挤到
+  /// 末尾甚至挤出窗口。对同 tag 的连续行折叠：保留**每种不同内容**（去掉
+  /// 时间戳后按消息体去重、按首次出现顺序保留），末尾标注折叠次数。
+  /// 真车实测 MusicWatch「watch on → watch off → watch on」三行里 watch off
+  /// 是唯一有意义的翻转——首尾保留会把它丢掉，故按内容去重而非按位置保留。
+  static String _foldNativeRepeats(List<String> lines) {
+    if (lines.length < 3) return lines.join('\n');
+    final out = <String>[];
+    var i = 0;
+    while (i < lines.length) {
+      final tag = _nativeTagOf(lines[i]);
+      if (tag == null) {
+        out.add(lines[i]);
+        i++;
+        continue;
+      }
+      var j = i + 1;
+      while (j < lines.length && _nativeTagOf(lines[j]) == tag) {
+        j++;
+      }
+      final run = lines.sublist(i, j);
+      // 消息体 = 行首时间戳与 [Tag] 之后的部分；同内容只留首次出现
+      final bodies = <String, int>{};
+      final kept = <String>[];
+      for (final l in run) {
+        final body = _nativeBodyOf(l);
+        if (!bodies.containsKey(body)) {
+          bodies[body] = 0;
+          kept.add(l);
+        }
+        bodies[body] = bodies[body]! + 1;
+      }
+      if (kept.length == run.length) {
+        // 全部内容互不相同：不折叠（避免误伤正常连续事件）
+        out.addAll(run);
+      } else if (kept.length == 1) {
+        out.add('${kept[0]}（同 tag 连续 ${run.length} 行已折叠）');
+      } else {
+        out.add('${kept[0]}（同 tag 连续 ${run.length} 行，保留 ${kept.length} 种内容）');
+        out.addAll(kept.sublist(1));
+      }
+      i = j;
+    }
+    return out.join('\n');
+  }
+
+  /// 原生日志的消息体（去掉 "MM-dd HH:mm:ss.SSS [Tag] " 前缀）
+  static String _nativeBodyOf(String line) {
+    final m = RegExp(r'^\d{2}-\d{2} \S+ \[[^\]]+\] ').firstMatch(line);
+    return m == null ? line : line.substring(m.end);
+  }
+  /// 供单测直接调用折叠算法（生产路径走 _readNativeLogTail 内部调用）
+  @visibleForTesting
+  static String foldNativeRepeatsForTest(List<String> lines) =>
+      _foldNativeRepeats(lines);
+
+  /// 取原生行首的 [Tag]；无标签返回 null
+  static String? _nativeTagOf(String line) {
+    final m = RegExp(r'^\d{2}-\d{2} \S+ \[([^\]]+)\]').firstMatch(line);
+    return m?.group(1);
+  }
+
+  Future<String?> _readNativeLogTail([int maxLines = 300]) async {
     try {
       final dir = await getApplicationSupportDirectory();
       final f = File('${dir.path}/abts-native-log.txt');
@@ -235,9 +305,10 @@ class LogCollector {
                 )
                 .toList();
       if (picked.isEmpty) return null;
-      return picked.length > maxLines
+      final trimmed = picked.length > maxLines
           ? picked.sublist(picked.length - maxLines)
           : picked;
+      return _foldNativeRepeats(trimmed);
     } catch (_) {
       return null;
     }
@@ -326,10 +397,8 @@ class LogCollector {
     // 原生层取证：ROM 在熄火/上电瞬间投递的媒体按键、熄屏广播
     if (nativeTail != null) {
       buffer.writeln();
-      buffer.writeln('=== 原生层日志（媒体按键/熄屏广播/焦点探测，最近会话 ${nativeTail.length} 行）===');
-      for (final l in nativeTail) {
-        buffer.writeln(l);
-      }
+      buffer.writeln('=== 原生层日志（媒体按键/熄屏广播/焦点探测，最近会话；同 tag 连续行已折叠）===');
+      buffer.writeln(nativeTail);
     }
 
     final fname = 'abts-log-${_fileStamp()}.txt';
