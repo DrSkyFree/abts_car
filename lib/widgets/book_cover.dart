@@ -7,7 +7,28 @@ import 'package:flutter/material.dart';
 
 import '../core/network/api_config.dart';
 import '../core/theme/app_theme.dart';
+import '../core/theme/display_settings.dart';
 import '../models/book.dart';
+
+/// 封面解码宽度（物理像素）：显示长边 × dpr × 全局缩放系数，clamp[64,1024]。
+///
+/// 纯函数（测试可直达）。三个因子缺一不可：
+/// - 显示长边：屏幕逻辑像素下的封面边长；
+/// - dpr：逻辑 px → 物理 px；
+/// - zoom：**DisplayFrame 的 FittedBox 放大倍数**（DisplaySettings.currentZoom）。
+///   全局缩放把逻辑视口缩小后整体放大绘制，一个逻辑 dp 实际占 dpr×zoom 个
+///   物理像素；漏乘 zoom 会让解码图比实际显示像素小 zoom 倍而被放大发糊
+///   （v1.4.74 真车 1920×1080 实锤：圆形封面需 653px、只解码 408px）。
+int coverDecodeWidth({
+  required double dispW,
+  required double dispH,
+  required double dpr,
+  required double zoom,
+}) {
+  final long = math.max(dispW, dispH);
+  final raw = (long * dpr * zoom).round();
+  return raw.clamp(64, 1024);
+}
 
 /// 圆角封面图（带占位/失败态）
 ///
@@ -56,15 +77,26 @@ class BookCover extends StatelessWidget {
     return LayoutBuilder(builder: (context, constraints) {
       final radius = borderRadius;
       final src = normalize(url);
-      // 解码宽度推导（v1.4.71 修正发糊回归）：
+      // 解码宽度推导（v1.4.71 修回退，v1.4.75 补上全局缩放因子）：
       // 1) 显式 memCacheWidth 优先（特殊场景强制）；
       // 2) 显示尺寸 = 显式 width/height > 布局约束（StackFit.expand/
       //    fill 等未传宽高的用法从这里拿真实显示尺寸）> 160 兜底；
-      // 3) 解码宽度 = 显示长边 × dpr，clamp [64, 1024]。
-      //    封顶从 512 提到 1024：车机横屏播放页圆形封面/书架大卡片
-      //    显示边长可达 600px+，旧逻辑回退 160px 解码再放大 4 倍发糊
-      //    （v1.4.45 无解码上限，v1.4.70 真车回归）；1024 与 B 站原图
-      //    （多 ≤1200px）视觉无损。小图仍按显示尺寸解码，内存优化保留。
+      // 3) 解码宽度 = 显示长边 × dpr × 全局缩放系数，clamp [64, 1024]。
+      //
+      // **为什么必须乘全局缩放（v1.4.74 真车复现仍发糊的根因）**：
+      // DisplayFrame 用「缩小逻辑视口 + FittedBox 等比放大绘制」实现全局
+      // 缩放（lib/core/theme/display_frame.dart），所以一个逻辑 dp 在屏幕
+      // 上实际占 dpr × zoom 个物理像素。DisplaySettings.effectiveZoomFor()
+      // 在真车 1920×1080 + 分辨率智能适配开启时 = 1.6（车机钳制上限），
+      // 2560×1440 更高。
+      // 旧公式（v1.4.71：显示长边 × dpr）漏乘 zoom → 解码图比屏幕实际
+      // 占用像素小 zoom 倍（真车播放页圆形封面：需 653px 物理像素、只解码
+      // 408px），再被 FittedBox 放大 1.6 倍铺到屏幕上 → 肉眼可见发糊。
+      // 这也是 v1.4.71 修完仍被真车反馈「封面还是模糊」的原因：
+      // 修的是 160px 兜底，没修缩放换算。
+      //
+      // 封顶 1024 的取值依据：真车最大场景（2560×1440 + 封面缩放 150%）
+      // 圆形封面需解码 ≈900px；B 站原图多 ≤1200px，1024 视觉无损。
       final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
       final double dispW = width ??
           (constraints.maxWidth.isFinite && constraints.maxWidth > 0
@@ -74,8 +106,15 @@ class BookCover extends StatelessWidget {
           (constraints.maxHeight.isFinite && constraints.maxHeight > 0
               ? constraints.maxHeight
               : dispW);
+      // 全局缩放系数：DisplayFrame 每帧回写 currentZoom；未挂载 DisplayFrame
+      // 时回退为用户缩放滑杆（DisplaySettings.currentZoom 的既有语义）。
       final decodeW = memCacheWidth ??
-          (math.max(dispW, dispH) * dpr).round().clamp(64, 1024);
+          coverDecodeWidth(
+            dispW: dispW,
+            dispH: dispH,
+            dpr: dpr,
+            zoom: DisplaySettings.instance.currentZoom,
+          );
       if (src.isEmpty) {
         return ClipRRect(borderRadius: radius, child: _fallback());
       }
