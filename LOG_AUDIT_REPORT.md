@@ -270,4 +270,36 @@ App 启动 LogCollector.init()
   **同文重复 [Mpv]↔[Player]：0 条；无害提示残留：0 条。** 即 `tcp:` 类只由 `[Player]` 记一次，TLS/HTTP 提前结束/重连/underrun/包损坏等仅引擎可见的异常完整保留在 `[Mpv]`。
 - **状态（已发布）**：提交 `fc39cfd`（过滤重构 + 21 条单测 + 文档）、`3edec32`（bump 1.4.73+82 → 1.4.74+83）→ CI run **53250538321** success → tag v1.4.74 → Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.74（2027-01-02T04:55:34Z）。资产：arm64-v8a 27,812,201 字节 sha256 `3a1c58a5a12e69295d205619927ee039278736ca4b2724be0c065b2b2dcae99e`、x86_64 29,678,692 字节 sha256 `8e0af3bfdbffffa8e810ee993e5c4e442f98734eb020d6c7379d2f98dddf6716`，两者 magic 均 `504b0304`。真车 arm64 仍未装车实测。
 
+---
+
+## 附录 B · v1.4.75 封面发糊根治（解码宽度漏乘全局缩放系数）
+
+> 与日志采集无关，是本轮日志审查顺带暴露的 UI 缺陷：真车装上 v1.4.74 后用户反馈封面仍模糊。
+
+### B.1 排除「旧缓存残留」
+| 证据 | 结论 |
+|---|---|
+| 用户导出日志头 `App 版本: 1.4.74`、系统 `SWD.2503.2021B561P13` | 真车已是最新版，排除版本未升级 |
+| cached_network_image 3.4.1：磁盘缓存走 `CacheManager.getFileStream` → 存**原图字节** | 磁盘缓存不含缩放图，升级不会残留旧小图 |
+| octo_image 2.3.0：`memCacheWidth` → `ResizeImage.resizeIfNeeded(targetWidth)` | 缩放发生在**解码期**，换版本即生效 |
+
+### B.2 真正的根因
+`DisplayFrame` 用 `FittedBox` 实现全局缩放 → 逻辑 dp 实际占 `dpr × zoom` 物理像素；v1.4.71 的公式漏乘 `zoom`：
+
+| 环节 | 真车 1920×1080（dpr=1.0，智能适配开） |
+|---|---|
+| `adaptScaleFor(1920×1080)` | `min(1920/960, 1080/540)=2.0` → 钳到车机上限 **1.6** |
+| 逻辑视口 | 1920/1.6 × 1080/1.6 = **1200×675** |
+| 播放页圆形封面逻辑边长 | ≈ **408 dp** |
+| 屏幕实际占用 | 408 × 1.6 = **653 物理像素** |
+| v1.4.71 解码宽度 | 408 × dpr = **408 px** ← **缺口 1.6 倍** |
+| v1.4.75 解码宽度 | 408 × dpr × zoom = **653 px** ✅ |
+
+### B.3 修复与实测对照
+- 纯函数 `coverDecodeWidth({dispW, dispH, dpr, zoom})`；封顶 1024（真车最大需 ≈900px）。
+- 模拟器同环境对照（注入 `display_auto_resolution=true` 复现 zoom=1.6，唯一变量=是否乘 zoom）：
+  封面区域拉普拉斯方差 **717.61（修复） vs 323.13（漏乘）= 2.22 倍**；同图 UI 文字区两版完全一致（7926.73 vs 7926.73）→ 差异仅来自封面解码。
+- 新增 9 条单测，锁定「解码宽度 ≥ 显示像素 × dpr × zoom」不变量；`flutter test` 85 全过。
+- 已发布 v1.4.75+84（CI run 53317877116 success，Release 双资产 magic 均 504b0304）。
+
 *报告完。实时进度与更细的实测记录见 HANDOFF.md 对应日期小节。*

@@ -119,3 +119,22 @@
   - 强制断流：唤醒续播（state=3）后用 root `iptables -I OUTPUT -p tcp --dport 443 -j DROP`，缓存耗尽后 Flutter 侧实测 `player error: tcp: ffurl_read returned 0xffffff92`、`Connection … timed out`、`重连失败`、state=7；删除规则恢复网络 → 熄屏自动保存 `abts-log-20270102-044211.txt`（60 行，条目 36=关键 30+普通 36 去重）。
   - 该故障日志中 `[Mpv]` **9 条全部为真实异常**：`tls: mbedtls_ssl_read reported connection reset by peer`、`https: Stream ends prematurely at 33496865, should be 872395166`、`Will reconnect at … in N second(s)` ×5、`Audio device underrun detected.`、`Packet corrupt (stream = 0, dts = 67538944)`；`[Player] 播放器错误` **4 条全部为 tcp 类**（`0xffffff92`、`Connection timed out` ×3），与 [Mpv] 同文重复 **0**、无害提示残留 **0**；`[Reconnect] 失败` 与 `缓冲开始（缓存余量 0.0s）`/`缓冲恢复` 链完整。
 - **状态（已发布）**：提交 `fc39cfd`（纯函数过滤重构 + 21 条单测 + 文档）→ `3edec32`（bump 1.4.73+82 → 1.4.74+83）→ push main → CI run **53250538321** success（sha 3edec32）→ tag v1.4.74 指向 `3edec32` → Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.74 于 2027-01-02T04:55:34Z 发布。资产：`abts_car-v1.4.74-arm64-v8a.apk` 27,812,201B sha256 `3a1c58a5a12e69295d205619927ee039278736ca4b2724be0c065b2b2dcae99e`、`abts_car-v1.4.74-x86_64.apk` 29,678,692B sha256 `8e0af3bfdbffffa8e810ee993e5c4e442f98734eb020d6c7379d2f98dddf6716`；两者 Range GET magic 均 `504b0304`。Release body 自动生成含 fc39cfd/3edec32/657a955。`DEV_HISTORY.md` 仍未动、未提交。真车 arm64 仍未装车实测。
+
+
+## 2027-01-02 封面发糊根治：解码宽度漏乘全局缩放系数（已发布 v1.4.75+84）
+
+- **用户反馈**：真车《凡人修仙传》封面在播放页/书架/MiniPlayer 仍模糊，怀疑「新版本安装后未刷新缓存、沿用旧版缓存」。
+- **日志证据（用户 2027-01-02 21:41 导出 abts-log-20270102-214114.txt，53 行）**：导出头 `App 版本: 1.4.74`、`运行系统: SWD.2503.2021B561P13`、`音频焦点模式: music` → **真车确实已是最新版**，排除「版本没升上去」；本次导出 13 条 Dart + 原生段，无任何封面埋点（此前未埋点，无法从日志判断解码尺寸）。
+- **根因（代码 + 依赖源码实证，不是缓存问题）**：
+  - `DisplayFrame`（lib/core/theme/display_frame.dart）用「缩小逻辑视口 + `FittedBox` 等比放大绘制」实现全局缩放 → 一个逻辑 dp 实际占 **dpr × zoom** 个物理像素；
+  - `DisplaySettings.effectiveZoomFor(1920×1080) = _scale(1.0) × adaptScaleFor = 1.6`（车机钳制上限 carAdaptMaxScale），2560×1440 更高；`DisplayFrame.build` 每帧回写 `currentZoom`（早于子树构建，同帧生效）；
+  - v1.4.71 的解码公式「显示长边 × dpr」**漏乘 zoom**：真车播放页圆形封面逻辑边长 ≈408dp → 屏幕实际占用 408×1.6 = **653 物理像素**，却只解码 **408px** → 被放大 1.6 倍铺开 → 发糊。v1.4.71 修的是「未传宽高时回退 160px」的兜底，没修缩放换算，所以真车仍复现；
+  - **不是缓存残留**：cached_network_image 3.4.1 磁盘缓存存**原图字节**（`CacheManager.getFileStream`），缩放发生在 `octo_image 2.3.0 → ResizeImage.resizeIfNeeded`（解码期），换版本即生效，无需清缓存。
+- **修复（lib/widgets/book_cover.dart）**：抽出纯函数 `coverDecodeWidth({dispW, dispH, dpr, zoom}) = round(max(dispW,dispH) × dpr × zoom).clamp(64,1024)`；`BookCover` 传入 `DisplaySettings.instance.currentZoom`。封顶 1024 的依据：真车最大场景（2560×1440 + 封面缩放 150%）需 ≈900px，B 站原图多 ≤1200px → 1024 视觉无损。与项目既有先例一致（`book_cards.dart` 网格列数换算同样乘 `ds.currentZoom`）。
+- **验证（car1080p debug，注入 `display_auto_resolution=true` 复现真车 zoom=1.6）**：同环境、同封面、唯一变量=解码宽度是否乘 zoom 的两次截图对照——
+  - 封面区域拉普拉斯方差（锐度）：**修复版 717.61 vs 漏乘 zoom 版 323.13 = 2.22 倍**；
+  - 同图 UI 文字区方差两版完全一致（7926.73 vs 7926.73，比值 1.000）→ 差异仅来自封面解码，UI 渲染未变；
+  - 视觉对照：修复版封面人物轮廓/发丝/字边缘锐利；漏乘版明显发软。
+  - 新增 `test/cover_decode_width_test.dart` **9 条**（真车 653px 场景、旧公式缺口 1.6 倍、不变量「解码宽度 ≥ 显示像素×dpr×zoom」、长边取值、dpr×zoom 同时生效、上下限与封顶边界、零值不崩）；`flutter analyze` 0 issue；`flutter test` **85 全过**（76 + 9）。
+- **发布**：提交 `c48d3c0`（修复+9 条单测）、`e036290`（bump 1.4.74+83 → 1.4.75+84）→ push main → CI run **53317877116** success（sha e036290）→ tag v1.4.75 指向 `e036290` → Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.75 于 2027-01-02T15:35:10Z 发布。资产：arm64-v8a 27,812,201B sha256 `60eb1a266f36e79720965014b4284551eb9cfe4277ec89f7d5bbdec92a9261d4`、x86_64 29,678,692B sha256 `dcc25bb9b58b423723ad77b35de588ef39828a5f3443a7812ff1c2af94c8df8b`；两者 Range GET magic 均 `504b0304`。
+- **待真车确认**：装 v1.4.75 后封面应立即变清晰（无需清缓存）。若仍糊，说明还有第二个因素（如封面原图本身分辨率不足、B 站 CDN 返回缩略图），届时用新加的解码尺寸日志或抓原图比对继续定位。
