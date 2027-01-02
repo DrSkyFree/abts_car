@@ -100,3 +100,22 @@
 - **静态校验**：`flutter analyze` No issues；`flutter test` 55 全过；`flutter build apk --debug --target-platform android-x64` 成功。
 - **发布（2027-01-02）**：提交 `f38df3c`（日志优化+权限闸门+LOG_AUDIT_REPORT.md）、`b7f7e12`（bump 1.4.72+81 → 1.4.73+82）→ push main → CI run **53247667237** success → tag v1.4.73 指向 b7f7e12 → Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.73 已发布（2027-01-02T04:26:48Z）。资产：`abts_car-v1.4.73-arm64-v8a.apk` 27,812,201B sha256 7c8f2c632e1e06a1e4b650fa7877f76d206b762c6cd1c6ea5b429cebe3710b67、`abts_car-v1.4.73-x86_64.apk` 29,678,692B sha256 b456becc37c599422560e83c521707455ace8ba5dc3dfa42ab03a77d4ad9a6a9；两者 Range GET magic 均 `504b0304`。Release body「本次更新」自动包含上述两条提交。`DEV_HISTORY.md` 未提交。
 - **已知边界/待观察**：mpv warn 级在正常播放时也可能出现低频提示（如 lavf `Failed to create file cache`、playlist `Reading plaintext playlist`），量小且不占关键 buffer 之外的容量；若真车发现噪声可改为仅 error 或加前缀白名单。`运行系统` 为 Dart `Platform.operatingSystemVersion`，模拟器镜像是 userdebug/test-keys 字符串，车机为 OEM build 字符串。`audio-codec` 的 `(null)` 后缀来自 mpv 解码器显示名，非异常。跨零点会话的原生行只保留零点后部分。probe 依赖 Download 真实可写；Android 10+ 分区存储若未来升级 targetSdk 需重新评估（当前 API 28 车机无碍）。
+
+
+## 2027-01-02 引擎日志去冗余精修（v1.4.73 复盘暴露，本地已验证，待发 v1.4.74）
+
+- **触发（回看 abts-log-20270102-035340.txt 的 25 条 [Mpv]）**：① 3 个 `tcp:` 错误与 `[Player] 播放器错误` 同文各记一遍；② 7 条是每次开流必吐的无害固定提示——`lavf: No cache data directory supplied.` / `Failed to create file cache.`（ERROR，各出现 2 轮）与 `playlist: Reading plaintext playlist.`（WARN，3 次），以「引擎错误/告警」占关键 buffer；③ 复核发现旧实现 `if (prefix == 'media_kit') return` 会漏记 media_kit API 错误。
+- **根因（media_kit 1.2.6 real.dart 源码实证）**：MPV_EVENT_LOG_MESSAGE 分支先 `logController.add(PlayerLog)` 再 `errorController.add(text)`；旧去重在 [Mpv] 到达时等后到的 stream.error 原文，必然失效。实际转发规则：`level == 'error'` 且 prefix ∈ {file, vd, ad, cplayer, stream}（任意文本）或 prefix=='ffmpeg' 且文本以 `tcp:` 开头。`NativePlayer._logError` 只 `logController.add(PlayerLog(prefix:'media_kit', level:'error'))`，**不进 errorController**（platform_player 的 error stream 只接 errorController），所以 media_kit API 错误只能从 stream.log 收。
+- **修复（lib/player/book_player.dart）**：抽出纯函数 `mpvLogLineForCollector({prefix, level, text}) → ({String level, String msg})?`（测试可直达）：
+  - 只保留 warn/fatal/error（fatal 归 E）；info/debug/trace 丢弃；
+  - 命中「会被 media_kit 转发」的 error → 返回 null（已由 [Player] 播放器错误记录）；ffmpeg 非 tcp 的 error（tls/lavf/https…）、fatal、所有 warn 仍保留；
+  - `prefix=='media_kit'` 的 error 保留并记 `引擎错误（media_kit）: …`；
+  - 三条实测无害原文做精确集合过滤（带额外上下文的其它 lavf/playlist 日志不受影响）；
+  - 空白归一、首尾去空、超 180 字符截断加省略号；空 prefix 标 mpv；
+  - `_onMpvLog` 收窄为薄包装；删除失效的 `_lastPlayerErrorText` 字段及 error 监听里的赋值（error 流行为不变）。
+- **自动化回归**：新增 `test/mpv_log_filter_test.dart` **21 条**（级别白名单、tcp: 与五个转发 prefix、非 tcp 的 ffmpeg error 必须保留、仅 error 级转发、media_kit API 错误不可丢、三条无害过滤且仅精确匹配、空白归一、空 prefix、180/181 边界、超长真实错误）。`flutter analyze` No issues；`flutter test` **76 全过**（55 基线 + 21）。
+- **car1080p debug 实测（新版 APK，adb root，未改仓库外的任何持久配置）**：
+  - 正常播放 → 熄屏自动保存 `abts-log-20270102-043921.txt`（45 行）：`[Mpv]` **0 条**、无害提示残留 **0**；`[Audio]`/`[Cache] 缓冲恢复（缓存余量 0.0s）`/`稳定播放 60s 降档` 正常，说明三条固定提示被过滤且正常播放无异常可报。
+  - 强制断流：唤醒续播（state=3）后用 root `iptables -I OUTPUT -p tcp --dport 443 -j DROP`，缓存耗尽后 Flutter 侧实测 `player error: tcp: ffurl_read returned 0xffffff92`、`Connection … timed out`、`重连失败`、state=7；删除规则恢复网络 → 熄屏自动保存 `abts-log-20270102-044211.txt`（60 行，条目 36=关键 30+普通 36 去重）。
+  - 该故障日志中 `[Mpv]` **9 条全部为真实异常**：`tls: mbedtls_ssl_read reported connection reset by peer`、`https: Stream ends prematurely at 33496865, should be 872395166`、`Will reconnect at … in N second(s)` ×5、`Audio device underrun detected.`、`Packet corrupt (stream = 0, dts = 67538944)`；`[Player] 播放器错误` **4 条全部为 tcp 类**（`0xffffff92`、`Connection timed out` ×3），与 [Mpv] 同文重复 **0**、无害提示残留 **0**；`[Reconnect] 失败` 与 `缓冲开始（缓存余量 0.0s）`/`缓冲恢复` 链完整。
+- **状态**：本地改动（book_player.dart 纯函数重构 + 新测试 + 本记录；导出头 App 版本仍为 1.4.73，因尚未 bump）。待用户确认后升 `1.4.74+83` → push → CI → Release。`DEV_HISTORY.md` 仍未动、未提交。

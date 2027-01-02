@@ -1,6 +1,7 @@
 # 阿B听书 Car · 日志模块深度审查与采集优化报告
 
 - 日期：2027-01-02（基于 `f642fa7` v1.4.72+81；**已发布 v1.4.73+82**：提交 `f38df3c` + `b7f7e12`，CI run 53247667237 success，Release https://github.com/DrSkyFree/abts_car/releases/tag/v1.4.73）
+- 后续精修：附录 A（v1.4.73 实测导出复盘暴露的引擎日志冗余/漏记风险修复，本地已验证，**v1.4.74 待发**）
 - 审查对象：`lib/services/log_collector.dart`、`lib/player/book_player.dart`、`lib/services/audio_focus.dart`、`lib/pages/about_page.dart`、`lib/main.dart`、`lib/player/bili_audio_handler.dart`、`lib/services/device_service.dart`、`android/.../NativeLog.kt` / `MainActivity.kt`、media_kit 1.2.6 源
 - 依据：`DEV_HISTORY.md`（盘点至 v1.4.57，为用户原有未跟踪文件，本轮未改动）、`HANDOFF.md`、git 全量 132 条提交、模拟器实测导出日志
 
@@ -121,10 +122,12 @@ Kotlin NativeLog.append(tag,msg) → filesDir/abts-native-log.txt（MM-dd HH:mm:
 - 权限与闸门（详见第六节）。
 
 ### 5.2 `lib/player/book_player.dart`
-- 播放器构造启用 warn 级引擎日志；`setup()` 订阅 `stream.log` → `_onMpvLog`：
-  - 只收 `warn/fatal/error`；跳过 `prefix=media_kit`（已由 `stream.error` 记录）；
-  - 空白折叠、空文本丢弃、超 180 字符截断加省略号；
-  - 与 error 流同文错误去重（`_lastPlayerErrorText`）；
+- 播放器构造启用 warn 级引擎日志；`setup()` 订阅 `stream.log` → `_onMpvLog`。过滤规则已抽为纯函数 `mpvLogLineForCollector`（v1.4.74 精修，见附录 A）：
+  - 只收 `warn/fatal/error`；info/debug/trace 丢弃；
+  - 已由 media_kit 转发到 `stream.error` 的 mpv error（`level=='error'` 且 prefix∈{file,vd,ad,cplayer,stream}，或 prefix=='ffmpeg' 且文本以 `tcp:` 开头）→ 引擎侧不重复记，由 `[Player] 播放器错误` 负责；
+  - `prefix=='media_kit'` 的 API 错误只进 stream.log、不进 stream.error → 保留为 `引擎错误（media_kit）: …`；
+  - 三条实测无害固定提示（`Reading plaintext playlist.` / `No cache data directory supplied.` / `Failed to create file cache.`）精确过滤；
+  - 空白归一、空文本丢弃、超 180 字符截断加省略号；
   - warn→`[Mpv] W`，error/fatal→`[Mpv] E`（E/W 自动进关键 buffer）。
 - 新增 `_mpvProp`、`_logAudioSnapshot`：起播触发（每媒体一次，暂停恢复不重复；AO 晚就绪补读一次）；入口 `Audio` I 级但白名单进关键 buffer。
 - `_logBufferingEvent`：缓冲开始/恢复记真实缓存余量；关闭抓取时不读属性。
@@ -224,5 +227,47 @@ App 启动 LogCollector.init()
 7. **流程（已完成）**：提交 `f38df3c`（日志优化 + 权限闸门 + 报告）、`b7f7e12`（bump 1.4.72+81 → 1.4.73+82），作者 `DrSkyFree <93423275+DrSkyFree@users.noreply.github.com>`；push main 后 CI run 53247667237 success，tag v1.4.73 指向 `b7f7e12`，Release 已发布且 body 自动含本次两条提交。`DEV_HISTORY.md` 为用户原有未跟踪文件，未改动、未提交。
 
 ---
+
+---
+
+## 附录 A · v1.4.74 精修：引擎日志去冗余与 API 错误漏记修复
+
+> v1.4.73 发布后复盘实测导出 `abts-log-20270102-035340.txt` 的 25 条 `[Mpv]` 发现两处冗余、一处漏记风险；本节记录根因、修正后的规则与运行时对照证据。本节取代第五节 5.2 中原先的「跳过 media_kit / 同文去重」表述。
+
+### A.1 实测暴露的问题
+| 现象 | 实测数量 | 后果 |
+|---|---|---|
+| `tcp:` 错误同时以 `[Mpv] 引擎错误（ffmpeg）` 与 `[Player] 播放器错误` 各记一遍 | 同一会话 3 组（`0xffffff92`、`Connection timed out` 等） | 同文双份占关键 buffer |
+| `lavf: No cache data directory supplied.` / `Failed to create file cache.`（ERROR）与 `playlist: Reading plaintext playlist.`（WARN） | 25 条里 7 条（lavf ×4、playlist ×3，每轮开流必现） | 以「引擎错误/告警」制造假警报、占关键 buffer |
+| 旧实现 `if (prefix == 'media_kit') return` 直接丢弃 | 未触发但代码路径确定 | media_kit API 调用失败只进 `stream.log`，会被静默漏记 |
+
+### A.2 根因（media_kit 1.2.6 源码实证）
+- `real.dart` MPV_EVENT_LOG_MESSAGE：先 `logController.add(PlayerLog)`，后按 level/prefix `errorController.add(text)`。旧代码在 `[Mpv]` 到达时检查「已记录的 stream.error 原文」，但 error 流事件必然后到 → **去重从未生效**。
+- 真正被转发为 `Player.stream.error` 的仅：`level == 'error'` 且 prefix ∈ {`file`,`vd`,`ad`,`cplayer`,`stream`}（任意文本），或 `prefix == 'ffmpeg'` 且文本以 `tcp:` 开头。ffmpeg 的 `tls:`、`https:`、`lavf` 等 error 不转发 → 必须由 `[Mpv]` 保留。
+- `NativePlayer._logError`（API 调用失败）只 `logController.add(PlayerLog(prefix:'media_kit', level:'error'))`，不写 `errorController`；`platform_player` 的 `stream.error` 只接 `errorController.stream` → media_kit API 错误只能从 `stream.log` 收，绝不能以 prefix 为由跳过。
+
+### A.3 修正后的规则（纯函数 `mpvLogLineForCollector`）
+1. 级别白名单：只保留 `warn / fatal / error`（`fatal` 与 `error` 记 E，`warn` 记 W）；`info/debug/trace` 等丢弃。
+2. 转发去重：`level == 'error'` 且命中上述 prefix/文本规则 → 返回 null，由 `[Player] 播放器错误` 单点记录。
+3. 保留不转发的 error/fatal：ffmpeg 的 `tls:`/`https:`/`lavf` error、任意 fatal、全部 warn（含 `cplayer: Audio device underrun detected.`、`https: Will reconnect …`、`ffmpeg/demuxer: Packet corrupt …`）。
+4. `prefix == 'media_kit'` 的 error 保留为 `引擎错误（media_kit）: …`。
+5. 三条无害固定提示按**完整归一原文精确匹配**丢弃；带额外上下文的其它 lavf/playlist 日志不误伤。
+6. 归一空白、空文本丢弃、单条 >180 字符截断加省略号、空 prefix 显示为 `mpv`。
+7. `_onMpvLog` 收窄为薄包装；失效的 `_lastPlayerErrorText` 字段与赋值删除；`stream.error` 行为不变。防刷屏仍有 LogCollector 重复折叠兜底。
+
+### A.4 验证
+- **自动化**：新增 `test/mpv_log_filter_test.dart` **21 条**全部通过；`flutter analyze` 0 issue；`flutter test` **76 全过**（55 基线 + 21 新）。
+- **正常播放（car1080p debug，新版 APK）**：熄屏自动保存 `abts-log-20270102-043921.txt`（45 行，条目 24 = 关键 16 + 普通 24 去重）。`[Mpv]` **0 条**、无害提示残留 **0**；`[Audio]` 快照、`[Cache] 缓冲恢复（缓存余量 0.0s）`、`稳定播放 60s 降档` 正常。说明每次开流的 7 条固定提示被过滤，而正常播放没有需要报的引擎异常。
+- **强制真实断流**（模拟器 root `iptables -I OUTPUT -p tcp --dport 443 -j DROP`，缓存耗尽后删除规则；仅测试期内核规则，不改仓库/车辆持久配置）：过程中 Flutter 侧观测到 `player error: tcp: ffurl_read returned 0xffffff92`、`Connection … timed out`、`重连失败`、state=7。恢复网络后熄屏自动保存 `abts-log-20270102-044211.txt`（60 行，条目 36 = 关键 30 + 普通 36 去重）：
+
+  | 来源 | 条数 | 实际内容 |
+  |---|---|---|
+  | `[Mpv]` W/E | 9 | `tls: mbedtls_ssl_read reported connection reset by peer`、`https: Stream ends prematurely at 33496865, should be 872395166`、`https: Will reconnect at … in 0/1/3 second(s)` ×5、`cplayer: Audio device underrun detected.`、`ffmpeg/demuxer: Packet corrupt (stream = 0, dts = 67538944).` |
+  | `[Player] 播放器错误` E | 4 | `tcp: ffurl_read returned 0xffffff92` ×1、`tcp: Connection to tcp://upos-sz-mirrorcos.bilivideo.com:443 failed: Connection timed out` ×3 |
+  | `[Player]` W/E（非播放器错误原文） | 3 | `播放器错误 → 尝试自动重连` ×2、`自动重连失败，停止恢复` ×1；另有 `[Reconnect] 失败: …connectTimeout…` |
+  | `[Cache]`/`[Audio]` | 若干 | 故障后 `缓冲开始（缓存余量 0.0s）`、`缓冲恢复（缓存余量 未知）` 等继续记录 |
+
+  **同文重复 [Mpv]↔[Player]：0 条；无害提示残留：0 条。** 即 `tcp:` 类只由 `[Player]` 记一次，TLS/HTTP 提前结束/重连/underrun/包损坏等仅引擎可见的异常完整保留在 `[Mpv]`。
+- **状态**：代码、21 条测试、HANDOFF 记录在工作区；待确认后升 `1.4.74+83` → push → CI → Release。真车 arm64 仍未装车实测。
 
 *报告完。实时进度与更细的实测记录见 HANDOFF.md 对应日期小节。*

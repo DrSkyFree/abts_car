@@ -81,6 +81,65 @@ const String kStreamLavfOptions =
     'reconnect=1,reconnect_at_eof=1,reconnect_streamed=1,'
     'reconnect_on_network_error=1,reconnect_delay_max=3';
 
+/// 每次开流 mpv 必吐的无害提示（car1080p 实测，与媒体内容/网络无关）：
+/// - lavf "No cache data directory supplied." / "Failed to create file cache."
+///   （libmpv 未配置 cache 目录，App 走流式 demuxer 缓存，不影响播放）
+/// - playlist "Reading plaintext playlist."（media_kit 走 playlist 加载）
+/// 照单全收会在关键 buffer 占位并制造「引擎错误」假警报，故精确匹配跳过。
+/// 只匹配这三句完整原文，其它 lavf/playlist 日志仍正常保留。
+const Set<String> _kMpvBenignNoise = {
+  'Reading plaintext playlist.',
+  'No cache data directory supplied.',
+  'Failed to create file cache.',
+};
+
+/// media_kit 是否会把该 mpv 日志转发到 `Player.stream.error`
+/// （real.dart MPV_EVENT_LOG_MESSAGE 分支：仅 level=='error'：
+/// prefix 为 file/vd/ad/cplayer/stream，或 prefix=='ffmpeg' 且文本以 tcp: 开头）。
+/// 这些已被 [Player] 播放器错误记录，引擎侧再记一次就是同一错误的双份日志。
+bool _mpvErrorForwardedByKit(String prefix, String level, String normText) {
+  if (level != 'error') return false;
+  if (prefix == 'file' ||
+      prefix == 'vd' ||
+      prefix == 'ad' ||
+      prefix == 'cplayer' ||
+      prefix == 'stream') {
+    return true;
+  }
+  return prefix == 'ffmpeg' && normText.startsWith('tcp:');
+}
+
+/// 把 libmpv 引擎日志映射为待落 LogCollector 的（级别, 文案）；null = 不记。
+///
+/// 纯函数（测试可直达）。只保留 warn/fatal/error：
+/// - info/debug/trace 量大且非故障取证所需 → 丢弃；
+/// - `prefix=='media_kit' && level=='error'` 是 media_kit API 调用失败
+///   （NativePlayer._logError → logController.add，**不会**进 stream.error）
+///   → 必须记录，归为引擎错误（media_kit）；
+/// - 已由 media_kit 转发到 stream.error 的 mpv error → 丢弃（Player 侧已记）；
+///   实测不能靠「等待后到的 stream.error 原文」去重：media_kit 先 logController.add
+///   再 errorController.add，[Mpv] 总先到达，旧实现因此仍将同一错误记了两遍；
+/// - 三条无害固定提示 → 丢弃；
+/// - 其余归一空白、单条超 180 字符截断（保留前缀便于定位哪一层：tls/lavf/…）。
+({String level, String msg})? mpvLogLineForCollector({
+  required String prefix,
+  required String level,
+  required String text,
+}) {
+  final isErr = level == 'error' || level == 'fatal';
+  if (!isErr && level != 'warn') return null;
+  final norm = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (norm.isEmpty) return null;
+  if (_mpvErrorForwardedByKit(prefix, level, norm)) return null;
+  if (_kMpvBenignNoise.contains(norm)) return null;
+  final short = norm.length > 180 ? '${norm.substring(0, 180)}…' : norm;
+  final src = prefix.isEmpty ? 'mpv' : prefix;
+  return (
+    level: isErr ? 'E' : 'W',
+    msg: '引擎${isErr ? "错误" : "告警"}（$src）: $short',
+  );
+}
+
 /// 听书播放器：按"章节"连播 + 断点续播 + 睡眠定时 + 系统媒体会话
 class BookPlayer extends ChangeNotifier {
   BookPlayer._();
@@ -99,9 +158,6 @@ class BookPlayer extends ChangeNotifier {
 
   BaseAudioHandler? _audioHandler;
   int _lastStatePush = 0;
-
-  /// 最近一次已由 stream.error 落日志的错误原文（Mpv 引擎日志据此跳过同文错误）
-  String? _lastPlayerErrorText;
 
   /// 本次打开的媒体是否已落过音频链路快照（每次 open/重连重置，暂停恢复不重复记）
   bool _audioSnapshotDone = false;
@@ -512,25 +568,20 @@ class BookPlayer extends ChangeNotifier {
     }
   }
 
-  /// libmpv 引擎日志 → LogCollector（只收 warn/fatal/error；info 及以下不要）。
-  /// 防刷屏：同文由 LogCollector 折叠计数；这里只做单条截断与同源去重。
+  /// libmpv 引擎日志 → LogCollector：过滤/去重/截断规则见纯函数
+  /// [mpvLogLineForCollector]（可单测）。防刷屏另有 LogCollector 重复折叠兜底。
   void _onMpvLog(PlayerLog e) {
     if (!LogCollector.instance.enabled) return;
-    final isErr = e.level == 'error' || e.level == 'fatal';
-    if (!isErr && e.level != 'warn') return;
-    // media_kit 自己转发的 API 错误已由 stream.error →「播放器错误」记录
-    if (e.prefix == 'media_kit') return;
-    final text = e.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (text.isEmpty) return;
-    final prevErr = _lastPlayerErrorText;
-    if (isErr && prevErr != null && prevErr.contains(text)) return;
-    final short = text.length > 180 ? '${text.substring(0, 180)}…' : text;
-    final src = e.prefix.isEmpty ? 'mpv' : e.prefix;
-    final msg = '引擎${isErr ? "错误" : "告警"}（$src）: $short';
-    if (isErr) {
-      LogCollector.instance.e('Mpv', msg);
+    final line = mpvLogLineForCollector(
+      prefix: e.prefix,
+      level: e.level,
+      text: e.text,
+    );
+    if (line == null) return;
+    if (line.level == 'E') {
+      LogCollector.instance.e('Mpv', line.msg);
     } else {
-      LogCollector.instance.w('Mpv', msg);
+      LogCollector.instance.w('Mpv', line.msg);
     }
   }
 
@@ -854,7 +905,6 @@ class BookPlayer extends ChangeNotifier {
     });
     _player.stream.error.listen((e) async {
       debugPrint('[BookPlayer] player error: $e');
-      _lastPlayerErrorText = e.replaceAll(RegExp(r'\s+'), ' ').trim();
       // 播放器错误全量落日志（E 级进关键 buffer，崩溃/断流诊断主线索）
       LogCollector.instance.e('Player', '播放器错误: $e');
       // 重连进行中再次报错是重连链路的正常噪声，直接忽略，避免覆盖成功状态
