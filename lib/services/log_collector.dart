@@ -6,16 +6,22 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/app_meta.dart';
+
 /// 轻量日志抓取单例（默认关闭；主驾遇到播放异常时手动开启）。
 ///
 /// 设计要点：
 /// - **默认关**：`enabled` 持久化到 SharedPreferences，App 重启后恢复用户选择
 /// - **双缓冲保留策略（覆盖熄火场景）**：
-///   - `_entries` 普通 buffer：最近 2000 条 FIFO 滚动，播放期高频日志会淘汰旧条目
-///   - `_keyEntries` 关键 buffer：独立 500 条，只收「W/E 级 + 高价值来源」
-///     （门闩/音频焦点/生命周期/媒体会话），永不被高频日志挤掉——
-///     熄火前的播放决策链（焦点争夺、门闩锁定、媒体指令）在几小时后导出时仍在
-///   - 导出 = 关键 buffer 全量 + 普通 buffer 全量，按时间合并去重（约 500~2500 条）
+///   - `_entries` 普通 buffer：最近 3000 条 FIFO 滚动，播放期高频日志会淘汰旧条目
+///   - `_keyEntries` 关键 buffer：独立 800 条，只收「W/E 级 + 高价值来源」
+///     （门闩/音频焦点/生命周期/媒体会话/重连/缓冲/音频链路/原生探测），
+///     永不被高频普通日志挤掉——熄火前的播放决策链与故障取证链导出时仍在
+///   - 导出 = 关键 buffer 全量 + 普通 buffer 全量，按时间合并去重
+/// - **高频重复折叠**：连续相同的（级别+来源+文案）在 5s 窗口内只留一条并累计
+///   次数，防止同一句话刷屏挤占缓冲（日志模块自身的兜底，不依赖埋点源头克制）
+/// - **现场自证**：导出头带真实版本号/系统/焦点模式；原生尾部只取最近一天的
+///   会话，不再混入几天前的旧原生记录
 /// - **不阻塞主线程**：内部只做 List.add + StringBuffer，无 async
 /// - **导出走 Download 目录**：Android 9+ 车机无分区存储限制，
 ///   `WRITE_EXTERNAL_STORAGE` 即可；失败时回落到应用私有目录
@@ -32,13 +38,18 @@ class LogCollector {
   static const _kMaxEntries = 3000;
   static const _kMaxKeyEntries = 800;
 
-  /// 关键事件来源白名单：熄火排查的决策链埋点（与各埋点文件保持一致）
+  /// 关键事件来源白名单：熄火排查的决策链 + 故障取证链（与各埋点文件保持一致）。
+  /// 只收低频翻转/快照类来源；Player 的 I 级高频日志仍只进普通 buffer。
   static const _keySources = {
     'Gate', // 播放门闩读写/媒体指令判定
     'AudioFocus', // 音频焦点争夺（点火后暂停的直接证据）
     'Lifecycle', // App 生命周期（熄屏/唤醒）
     'MediaSession', // 系统媒体会话回调（解锁后自动 PLAY 指令）
     'LogCollector', // 自动保存/导出自身
+    'MusicWatch', // 原生 usage 探测的复查/忽略判定（挂起与恢复证据链）
+    'Reconnect', // 断流重连的放弃/成功/落位偏差（含 I 级成功）
+    'Cache', // 缓冲起止翻转（真实水位）/缓存参数降档
+    'Audio', // 起播时的解码→输出音频链路快照（音质取证）
   };
 
   final List<_LogEntry> _entries = [];
@@ -63,27 +74,99 @@ class LogCollector {
   /// 最近 n 条日志的格式化行（关于页实时状态展示用，与导出格式一致）
   List<String> recentLines([int n = 5]) {
     final start = _entries.length > n ? _entries.length - n : 0;
-    return _entries
-        .sublist(start)
-        .map((e) => '${e.stamp} [${e._levelLabel}] [${e.source}] ${e.msg}')
-        .toList();
+    return _entries.sublist(start).map(_render).toList();
+  }
+
+  // ---------- 输出目录与写权限 ----------
+
+  /// 日志最终落点：公共 Download 目录（与 _writeOut 首选路径一致）
+  static const _downloadDir = '/storage/emulated/0/Download';
+
+  /// 公共目录可写性探测：在 Download 真实建/删一个临时探针文件。
+  /// 只查权限位不够——车机 ROM 上「运行时权限已授予但 Download 被拒」
+  /// （分区存储、只读挂载、目录被占用）并不罕见，权限位不代表一定写得出去；
+  /// 反过来不限制运行时权限位也能验证落盘。所以判据是「真的写成功」。
+  /// 返回 null=可写；非 null=不可写原因（中文可读）。
+  /// 探针文件名以 . 开头、与导出前缀 abts-log- 无关，写完立即删，不留残留。
+  static Future<String?> probeDownloadWritable() async {
+    final probe = File(
+      '$_downloadDir/.abts-log-write-probe-${DateTime.now().millisecondsSinceEpoch}',
+    );
+    try {
+      await probe.writeAsString('probe', flush: true);
+      final ok = await probe.exists();
+      try {
+        await probe.delete();
+      } catch (_) {}
+      if (!ok) return '写入后文件不存在（存储可能为只读）';
+      return null;
+    } on FileSystemException catch (e) {
+      final c = e.osError?.errorCode;
+      if (c == 13 || c == 30) return '没有写入 Download 目录的权限';
+      if (c == 28) return '存储空间不足';
+      return '无法写入 Download 目录（${e.message}）';
+    } catch (e) {
+      return '无法写入 Download 目录（$e）';
+    }
   }
 
   // ---------- 生命周期 ----------
 
-  /// App 启动时调一次，恢复开关状态
+  /// App 启动时调一次，恢复开关状态。
+  ///
+  /// 开启态必须同时满足两条，否则自动回落为关闭并清掉持久化标记：
+  /// 1. 运行时存储权限仍被授予（用户可能在系统设置里事后撤销）；
+  /// 2. Download 公共目录探针写入成功（对应开启时校验过的落盘能力）。
+  /// 这样不会出现「开关亮着、提示抓取中、实际写不出文件」的假象。
   Future<void> init() async {
+    var want = false;
     try {
       final sp = await SharedPreferences.getInstance();
-      _enabled = sp.getBool(_kEnabled) ?? false;
+      want = sp.getBool(_kEnabled) ?? false;
+      if (want) {
+        final usable = await _outputUsable();
+        if (!usable) {
+          want = false;
+          await sp.setBool(_kEnabled, false);
+        }
+      }
     } catch (_) {
-      _enabled = false;
+      want = false;
     }
+    _enabled = want;
     enabledNotifier.value = _enabled;
   }
 
-  Future<void> setEnabled(bool v) async {
-    if (v == _enabled) return;
+  /// 存储权限位是否已授予（只查状态，不弹窗）
+  static Future<bool> _hasStoragePermission() async {
+    try {
+      return (await Permission.storage.status).isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 当前是否具备落盘能力：权限位已授予 且 Download 探针可写
+  static Future<bool> _outputUsable() async {
+    if (!await _hasStoragePermission()) return false;
+    return (await probeDownloadWritable()) == null;
+  }
+
+  /// 切换抓取开关。返回 null=成功；否则为失败原因（中文可读）。
+  ///
+  /// 开启前强制校验 Download 写权限与真实可写性——日志最终写到这里，
+  /// 写不进去时抓取没有任何意义且会误导用户。校验不通过时保持关闭、
+  /// 不写持久化标记，并返回原因供调用方提示/引导授权。
+  /// 关闭不需要任何权限，始终放行（状态已关时幂等返回 null）。
+  Future<String?> setEnabled(bool v) async {
+    if (v == _enabled) return null;
+    if (v) {
+      if (!await _hasStoragePermission()) {
+        return '尚未授予存储写入权限，无法开启日志抓取';
+      }
+      final err = await probeDownloadWritable();
+      if (err != null) return err;
+    }
     _enabled = v;
     enabledNotifier.value = v;
     if (v) {
@@ -94,6 +177,22 @@ class LogCollector {
       final sp = await SharedPreferences.getInstance();
       await sp.setBool(_kEnabled, v);
     } catch (_) {}
+    return null;
+  }
+
+  /// 申请存储写权限后开启抓取（关于页开关的唯一入口）。
+  /// 流程：弹系统权限请求 → 拒绝则失败；允许则探针验证 Download 可写 →
+  /// 可写才真正开启。返回 null=已开启；否则为失败原因。
+  Future<String?> requestAndEnable() async {
+    if (_enabled) return null;
+    bool granted = false;
+    try {
+      granted = await Permission.storage.request().isGranted;
+    } catch (_) {
+      granted = false;
+    }
+    if (!granted) return '未获得存储写入权限，日志抓取保持关闭';
+    return setEnabled(true);
   }
 
   // ---------- 导出 ----------
@@ -101,6 +200,15 @@ class LogCollector {
   /// 原生层日志尾部（媒体按键/熄屏广播——Dart 冻结期间唯一落盘的取证）。
   /// 路径 filesDir/abts-native-log.txt 与 Kotlin NativeLog 对齐
   /// （path_provider 的 getApplicationSupportDirectory 在 Android 即 filesDir）。
+  ///
+  /// 该文件跨多次上电/熄火持续追加（超 256KB 才截半），整文件尾部 300 行常被
+  /// 几天前的旧会话占满，当次运行的原生事件（焦点/MusicWatch/熄屏）只剩零星
+  /// 几条。这里只取「与最后一行同一日期」的行：即最近一次运行留下的原生记录。
+  /// 行首格式 "MM-dd HH:mm:ss.SSS [Tag] msg"（NativeLog.kt）；全部行都不带
+  /// 日期戳（异常格式）时回退为整文件尾部。跨零点仍在运行的会话，零点前的
+  /// 原生行不包含在内（Dart 侧同刻日志仍在正文中）。
+  static final RegExp _kNativeDatePrefix = RegExp(r'^\d{2}-\d{2} ');
+
   Future<List<String>?> _readNativeLogTail([int maxLines = 300]) async {
     try {
       final dir = await getApplicationSupportDirectory();
@@ -109,9 +217,27 @@ class LogCollector {
       final text = (await f.readAsString()).trim();
       if (text.isEmpty) return null;
       final lines = text.split('\n');
-      return lines.length > maxLines
-          ? lines.sublist(lines.length - maxLines)
-          : lines;
+      // 以最后一条带日期戳的行的日期为准（通常是最近一次上电当天）
+      String? lastDay;
+      for (var k = lines.length - 1; k >= 0; k--) {
+        if (_kNativeDatePrefix.hasMatch(lines[k])) {
+          lastDay = lines[k].substring(0, 5);
+          break;
+        }
+      }
+      final picked = lastDay == null
+          ? lines
+          : lines
+                .where(
+                  (l) =>
+                      _kNativeDatePrefix.hasMatch(l) &&
+                      l.startsWith(lastDay!),
+                )
+                .toList();
+      if (picked.isEmpty) return null;
+      return picked.length > maxLines
+          ? picked.sublist(picked.length - maxLines)
+          : picked;
     } catch (_) {
       return null;
     }
@@ -170,22 +296,37 @@ class LogCollector {
     }
     merged.sort((a, b) => a.seq.compareTo(b.seq));
 
+    // 现场自证头：真车日志没有 adb，版本/系统/焦点模式只能靠头部自带，
+    // 否则事后只能按时间与内容猜版本、猜是不是听书模式
+    var focusMode = '未知';
+    try {
+      final sp = await SharedPreferences.getInstance();
+      // 与 BookPlayer._focusMode 的持久化键和默认值一致
+      focusMode = sp.getString('audio_focus_mode') ?? 'music';
+    } catch (_) {}
+    final folded = merged.fold<int>(0, (n, e) => n + e.repeat - 1);
+
     final buffer = StringBuffer();
     buffer.writeln('=== 阿B听书 日志导出 ===');
-    buffer.writeln('App 版本: 请见关于页面');
+    buffer.writeln('App 版本: ${AppMeta.version}');
+    buffer.writeln(
+      '运行系统: ${Platform.operatingSystemVersion.replaceAll(RegExp(r'\s+'), ' ').trim()}',
+    );
+    buffer.writeln('音频焦点模式: $focusMode');
     buffer.writeln('导出时间: ${_fmtStamp(DateTime.now())}');
     buffer.writeln(
-      '条目数: ${merged.length}（关键 ${_keyEntries.length} + 普通 ${_entries.length} 去重）',
+      '条目数: ${merged.length}（关键 ${_keyEntries.length} + 普通 ${_entries.length} 去重）'
+      '${folded > 0 ? '；\n高频重复折叠: $folded 次（同一行末尾标「连续重复 ×N」）' : ''}',
     );
     buffer.writeln();
     for (final e in merged) {
-      buffer.writeln('${e.stamp} [${e._levelLabel}] [${e.source}] ${e.msg}');
+      buffer.writeln(_render(e));
     }
 
     // 原生层取证：ROM 在熄火/上电瞬间投递的媒体按键、熄屏广播
     if (nativeTail != null) {
       buffer.writeln();
-      buffer.writeln('=== 原生层日志（媒体按键/熄屏广播，最新 ${nativeTail.length} 行）===');
+      buffer.writeln('=== 原生层日志（媒体按键/熄屏广播/焦点探测，最近会话 ${nativeTail.length} 行）===');
       for (final l in nativeTail) {
         buffer.writeln(l);
       }
@@ -235,21 +376,40 @@ class LogCollector {
   void w(String source, String msg) => _add('W', source, msg);
   void e(String source, String msg) => _add('E', source, msg);
 
+  /// 高频重复折叠窗口：连续相同（级别+来源+文案）且距上次出现不超过该间隔，
+  /// 合并为同一条并累计次数。v1.4.71 之前 persist 刷屏挤占关键 buffer 的
+  /// 教训：源头已修，但日志模块自身也必须有兜底，不依赖每个埋点都克制。
+  static const _kFoldGap = Duration(seconds: 5);
+
   void _add(String level, String source, String msg) {
     if (!_enabled) return;
+    final now = DateTime.now();
+    final last = _entries.isEmpty ? null : _entries.last;
+    if (last != null &&
+        last.level == level &&
+        last.source == source &&
+        last.msg == msg &&
+        now.difference(last.lastAt) <= _kFoldGap) {
+      // 关键 buffer 与普通 buffer 共享同一对象引用，只改计数即可双侧生效，
+      // 不新增条目、不占容量；导出时显示首次时间 + 连续重复次数与末次时间
+      last.repeat++;
+      last.lastAt = now;
+      return;
+    }
     final entry = _LogEntry(
       seq: _seq++,
-      stamp: _fmtStamp(DateTime.now()),
+      stamp: _fmtStamp(now),
       level: level,
       source: source,
       msg: msg,
+      lastAt: now,
     );
-    // 普通 buffer：全部日志，2000 条 FIFO
+    // 普通 buffer：全部日志，3000 条 FIFO
     if (_entries.length >= _kMaxEntries) {
       _entries.removeAt(0);
     }
     _entries.add(entry);
-    // 关键 buffer：W/E 级 + 高价值来源，独立 500 条——
+    // 关键 buffer：W/E 级 + 高价值来源，独立 800 条——
     // 熄火排查的决策链不会被播放期高频普通日志挤掉
     final isKey = level == 'W' || level == 'E' || _keySources.contains(source);
     if (isKey) {
@@ -261,6 +421,12 @@ class LogCollector {
   }
 
   // ---------- 工具 ----------
+
+  /// 单条日志的导出行（关于页实时预览复用同一格式）；
+  /// 折叠过的条目在行尾标出连续重复次数与末次时间，保留时间分布信息
+  static String _render(_LogEntry e) =>
+      '${e.stamp} [${e._levelLabel}] [${e.source}] ${e.msg}'
+      '${e.repeat > 1 ? '（连续重复 ×${e.repeat}，末次 ${_fmtStamp(e.lastAt)}）' : ''}';
 
   static String _fmtStamp(DateTime dt) {
     final mm = dt.month.toString().padLeft(2, '0');
@@ -286,12 +452,19 @@ class _LogEntry {
     required this.level,
     required this.source,
     required this.msg,
+    required this.lastAt,
   });
   final int seq; // 采集顺序，双 buffer 合并导出时排序去重用
-  final String stamp;
+  final String stamp; // 首次出现时间（折叠时不变）
   final String level;
   final String source;
   final String msg;
+
+  /// 最近一次出现时间（判断是否仍在同一串高频重复里）
+  DateTime lastAt;
+
+  /// 连续重复次数（1 = 未折叠）
+  int repeat = 1;
 
   String get _levelLabel => switch (level) {
     'V' => 'VERBOSE',

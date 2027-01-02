@@ -86,13 +86,25 @@ class BookPlayer extends ChangeNotifier {
   BookPlayer._();
   static final BookPlayer instance = BookPlayer._();
 
-  final Player _player = Player();
+  /// 引擎日志级别提到 warn：media_kit 默认只请求 error 级，而 CDN 掐流
+  /// （ffmpeg tcp EOF）、解码/音频链告警的细节都在引擎日志里，此前只能靠
+  /// adb logcat，真车无 adb 时完全失明。只影响 mpv 日志回调，不改变播放
+  /// 行为；量级由 _onMpvLog 过滤 + LogCollector 重复折叠兜底。
+  final Player _player = Player(
+    configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn),
+  );
   final BiliApi _api = BiliApi.instance;
   final ShelfStore _shelf = ShelfStore.instance;
   final CacheStore _cache = CacheStore.instance;
 
   BaseAudioHandler? _audioHandler;
   int _lastStatePush = 0;
+
+  /// 最近一次已由 stream.error 落日志的错误原文（Mpv 引擎日志据此跳过同文错误）
+  String? _lastPlayerErrorText;
+
+  /// 本次打开的媒体是否已落过音频链路快照（每次 open/重连重置，暂停恢复不重复记）
+  bool _audioSnapshotDone = false;
 
   Book? _book;
   List<Chapter> _chapters = [];
@@ -453,6 +465,75 @@ class BookPlayer extends ChangeNotifier {
     return _volumeValue;
   }
 
+  /// 读取 mpv 字符串属性（仅 NativePlayer；属性未就绪/不可用/失败返回 null）
+  Future<String?> _mpvProp(String name) async {
+    try {
+      final p = _player.platform;
+      if (p is NativePlayer) {
+        final v = (await p.getProperty(name)).trim();
+        if (v.isNotEmpty &&
+            v != 'unknown' &&
+            !v.contains('error getting property')) {
+          return v;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// 起播音频链路快照（每次新开媒体/重连后首次起播记一次，进关键 buffer）：
+  /// 解码输入（audio-params）→ 输出（audio-out-params / AO 驱动）→ softvol
+  /// 属性。此前音质问题只能靠源码推断哪一侧出问题：实际解码采样率/声道、
+  /// 输出格式、volume-max 与 volume 读回值是否一致都没有现场数据。
+  Future<void> _logAudioSnapshot() async {
+    if (!LogCollector.instance.enabled) return;
+    try {
+      var out = await _mpvProp('audio-out-params');
+      if (out == null && _player.state.playing) {
+        // AO 初始化略晚于 playing 翻转时补读一次
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        out = await _mpvProp('audio-out-params');
+      }
+      final codec = await _mpvProp('audio-codec');
+      final params = await _mpvProp('audio-params');
+      final ao = await _mpvProp('current-ao');
+      final vol = await _mpvProp('volume');
+      final vmax = await _mpvProp('volume-max');
+      String norm(String? s) =>
+          (s ?? '未知').replaceAll(RegExp(r'\s+'), ' ').trim();
+      LogCollector.instance.i(
+        'Audio',
+        '音频链路快照：解码 ${norm(codec)}｜输入 ${norm(params)}'
+            '｜输出 ${norm(out)}${ao != null ? "（AO $ao）" : ""}'
+            '｜volume ${norm(vol)}/max ${norm(vmax)}',
+      );
+    } catch (e) {
+      debugPrint('[BookPlayer] audio snapshot failed: $e');
+    }
+  }
+
+  /// libmpv 引擎日志 → LogCollector（只收 warn/fatal/error；info 及以下不要）。
+  /// 防刷屏：同文由 LogCollector 折叠计数；这里只做单条截断与同源去重。
+  void _onMpvLog(PlayerLog e) {
+    if (!LogCollector.instance.enabled) return;
+    final isErr = e.level == 'error' || e.level == 'fatal';
+    if (!isErr && e.level != 'warn') return;
+    // media_kit 自己转发的 API 错误已由 stream.error →「播放器错误」记录
+    if (e.prefix == 'media_kit') return;
+    final text = e.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) return;
+    final prevErr = _lastPlayerErrorText;
+    if (isErr && prevErr != null && prevErr.contains(text)) return;
+    final short = text.length > 180 ? '${text.substring(0, 180)}…' : text;
+    final src = e.prefix.isEmpty ? 'mpv' : e.prefix;
+    final msg = '引擎${isErr ? "错误" : "告警"}（$src）: $short';
+    if (isErr) {
+      LogCollector.instance.e('Mpv', msg);
+    } else {
+      LogCollector.instance.w('Mpv', msg);
+    }
+  }
+
   /// 限幅器从持续压顶变偶发兜底，消除高增益下的发闷感（音质修正）。
   /// 当前生效总增益 = 滑杆增益（>100% 走渐进曲线）× 响度补偿（+3dB）。
   ///
@@ -624,6 +705,23 @@ class BookPlayer extends ChangeNotifier {
     }
   }
 
+  /// 缓冲翻转的真实水位：mpv demuxer-cache-duration = 解复用缓存内可播秒数。
+  /// buffering=true 时通常≈0（缓存耗尽触发）；恢复时是回填后的实际余量。
+  /// 读不到（AO 未就绪/非 NativePlayer/关闭抓取）时记「未知」。
+  Future<void> _logBufferingEvent(bool buffering) async {
+    if (!LogCollector.instance.enabled) return;
+    var secs = '未知';
+    try {
+      final raw = await _mpvProp('demuxer-cache-duration');
+      final v = raw == null ? null : double.tryParse(raw);
+      if (v != null) secs = '${v.toStringAsFixed(1)}s';
+    } catch (_) {}
+    LogCollector.instance.i(
+      'Cache',
+      buffering ? '缓冲开始（缓存余量 $secs）' : '缓冲恢复（缓存余量 $secs）',
+    );
+  }
+
   /// 设置 mpv 缓存参数（open 前调用；NativePlayer.setProperty 动态可调）
   /// 初始即 60 秒缓冲抗 CDN 波动，稳定播放 1 分钟后降低 underrun 灵敏度
   Future<void> _applyMpvCache({bool level1 = false}) async {
@@ -660,6 +758,7 @@ class BookPlayer extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('[BookPlayer] mpv cache props failed: $e');
+      LogCollector.instance.w('Cache', '缓存参数设置失败: $e');
     }
   }
 
@@ -678,6 +777,10 @@ class BookPlayer extends ChangeNotifier {
       // 30 秒初始 → 稳定 60 秒后升到 60 秒
       if (_stableSecs == 60) {
         debugPrint('[BookPlayer] 稳定播放 60s，mpv 缓存维持 60s，underrun 降回 1MB');
+        LogCollector.instance.i(
+          'Cache',
+          '稳定播放 60s：缓存参数降档（cache-underrun 4MB → 1MB）',
+        );
         unawaited(_applyMpvCache(level1: true));
       }
     });
@@ -751,6 +854,7 @@ class BookPlayer extends ChangeNotifier {
     });
     _player.stream.error.listen((e) async {
       debugPrint('[BookPlayer] player error: $e');
+      _lastPlayerErrorText = e.replaceAll(RegExp(r'\s+'), ' ').trim();
       // 播放器错误全量落日志（E 级进关键 buffer，崩溃/断流诊断主线索）
       LogCollector.instance.e('Player', '播放器错误: $e');
       // 重连进行中再次报错是重连链路的正常噪声，直接忽略，避免覆盖成功状态
@@ -766,6 +870,9 @@ class BookPlayer extends ChangeNotifier {
       _error = '播放失败，请稍后重试';
       notifyListeners();
     });
+    // libmpv 引擎日志（warn/error 级）：断流 EOF、解码/音频链告警的底层原文。
+    // 旧链路里这些只到 adb logcat，真车无 adb 时断流根因不可见。
+    _player.stream.log.listen(_onMpvLog);
     _player.stream.position.listen((p) {
       // 重连窗口内 open() 把位置归零：这期间不向 App UI/落库推送 0，
       // 否则进度条闪 00:00 再跳回（「跳到开头」错觉），还可能污染断点续播。
@@ -794,6 +901,11 @@ class BookPlayer extends ChangeNotifier {
                 ? "常规"
                 : "门闩未解锁"}）',
       );
+      // 每次新开媒体/重连后首次起播：记录真实音频链路（解码→输出→音量属性）
+      if (playing && !_audioSnapshotDone) {
+        _audioSnapshotDone = true;
+        unawaited(_logAudioSnapshot());
+      }
       _lastPos = currentPosition;
       _lastPosAt = DateTime.now();
       _pushState(force: true);
@@ -810,13 +922,10 @@ class BookPlayer extends ChangeNotifier {
       debugPrint(
         '[BookPlayer] buffering=$buffering playing=${_player.state.playing}',
       );
-      // 缓冲流转落日志（卡顿归因：缓冲 vs 焦点 vs 停滞），带水位；
-      // 只记状态翻转不记持续，CDN 抖动期不会刷屏
-      final buf = _player.state.buffer;
-      LogCollector.instance.i(
-        'Cache',
-        buffering ? '缓冲开始（水位 ${buf.inSeconds}s）' : '缓冲恢复（回填 ${buf.inSeconds}s）',
-      );
+      // 缓冲流转落日志（卡顿归因：缓冲 vs 焦点 vs 停滞），带真实缓存余量；
+      // 只记状态翻转不记持续，CDN 抖动期不会刷屏。旧实现读 state.buffer
+      // 实测恒 0s（media_kit 未回填），改为异步读 mpv demuxer-cache-duration。
+      unawaited(_logBufferingEvent(buffering));
       if (buffering) _bufferedInLastTick = true;
       // 重连期间不推系统媒体会话（position 已被 open() 归零）
       if (!_reconnecting) _pushState();
@@ -1043,6 +1152,7 @@ class BookPlayer extends ChangeNotifier {
       final local = await _cachedPathOf(_book?.bvid, chapter.cid);
       if (local != null) {
         try {
+          _audioSnapshotDone = false;
           await _player.open(Media(local));
           if (mySession != _session) {
             await _player.stop();
@@ -1059,6 +1169,7 @@ class BookPlayer extends ChangeNotifier {
           unawaited(AudioFocus.instance.request(mode: _focusMode));
           _pushState(force: true);
           notifyListeners();
+          LogCollector.instance.i('Reconnect', '成功（本地缓存重开）@${resumeMs}ms');
           return true;
         } catch (e) {
           debugPrint('[BookPlayer] 本地重开失败: $e');
@@ -1074,6 +1185,7 @@ class BookPlayer extends ChangeNotifier {
       var opened = false;
       for (final url in candidates) {
         try {
+          _audioSnapshotDone = false;
           await _player.open(
             Media(url, httpHeaders: _streamHeaders()),
             play: false,
@@ -1178,6 +1290,11 @@ class BookPlayer extends ChangeNotifier {
     final ducked = volumeValueForGain(gain * kDuckGainFactor);
     await _player.setVolume(ducked);
     _volumeValue = ducked;
+    // 与探测压低/还原同一滑杆百分比口径，记录实际压到多少（旧日志只有「30%」）
+    LogCollector.instance.i(
+      'Player',
+      '焦点 duck 生效：滑杆音量 ${_sliderPctOf(v)}% → ${_sliderPctOf(ducked)}%',
+    );
   }
 
   /// 探测压低（usage 探测，焦点事件失明时的独立通道）：
@@ -1474,6 +1591,10 @@ class BookPlayer extends ChangeNotifier {
     if (_volumeBeforeDuck > 0) {
       await _player.setVolume(_volumeBeforeDuck);
       _volumeValue = _volumeBeforeDuck;
+      LogCollector.instance.i(
+        'Player',
+        '焦点 duck 还原：滑杆音量 → ${_sliderPctOf(_volumeBeforeDuck)}%',
+      );
     }
   }
 
@@ -1746,6 +1867,7 @@ class BookPlayer extends ChangeNotifier {
         // 已缓存：直接播本地文件，不需要网络地址
         var opened = false;
         try {
+          _audioSnapshotDone = false;
           await _player.open(Media(localPath));
           opened = true;
         } catch (e) {
@@ -1754,6 +1876,7 @@ class BookPlayer extends ChangeNotifier {
           debugPrint('[BookPlayer] 本地缓存打开失败，重试一次: $e');
           await Future<void>.delayed(const Duration(milliseconds: 350));
           try {
+            _audioSnapshotDone = false;
             await _player.open(Media(localPath));
             opened = true;
           } catch (e2) {
@@ -1789,6 +1912,7 @@ class BookPlayer extends ChangeNotifier {
         for (var i = 0; i < candidates.length; i++) {
           final url = candidates[i];
           try {
+            _audioSnapshotDone = false;
             // 有续播位置时先打开再精确跳转，保证落点准确到秒
             await _player.open(
               Media(url, httpHeaders: _streamHeaders()),

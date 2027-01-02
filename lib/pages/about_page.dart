@@ -21,6 +21,9 @@ class AboutPage extends StatefulWidget {
 class _AboutPageState extends State<AboutPage> {
   Timer? _tick;
 
+  /// 权限校验进行中（系统弹窗期间防重复触发）
+  bool _checkingPermission = false;
+
   @override
   void initState() {
     super.initState();
@@ -278,7 +281,7 @@ class _AboutPageState extends State<AboutPage> {
               const SizedBox(height: 4),
               Text(
                 enabled
-                    ? '正在抓取播放状态、音频焦点、断流重连、熄屏/生命周期等事件。遇到问题后及时关闭并保存，文件将写入车机 Download 目录。'
+                    ? '正在抓取播放状态、音频焦点、断流重连、音频链路、引擎告警、熄屏/生命周期等事件。遇到问题后及时关闭并保存，文件将写入车机 Download 目录。'
                     : '关闭状态。遇到播放异常（被打断后自动恢复/无法恢复、熄屏/熄火后行为不对等）时再手动开启。',
                 style: TextStyle(
                   fontSize: 11.5,
@@ -290,22 +293,22 @@ class _AboutPageState extends State<AboutPage> {
               // 开关行（SwitchListTile 自带独立语义节点，阻止 Row 合并）
               SwitchListTile.adaptive(
                 value: enabled,
-                onChanged: _onToggle,
+                // 校验进行中禁用开关，避免叠加权限弹窗
+                onChanged: _checkingPermission ? null : _onToggle,
                 contentPadding: EdgeInsets.zero,
                 visualDensity: VisualDensity.compact,
                 title: Text(
                   '开启日志抓取',
                   style: TextStyle(fontSize: 13, color: AppTheme.textMain),
                 ),
-                subtitle: enabled
-                    ? Text(
-                        '点击下方按钮保存后再关闭',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textHint,
-                        ),
-                      )
-                    : null,
+                subtitle: Text(
+                  enabled
+                      ? '点击下方按钮保存后再关闭'
+                      : _checkingPermission
+                      ? '正在校验 Download 写入权限…'
+                      : '开启前需授予存储写入权限，日志将保存到 Download',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textHint),
+                ),
               ),
             ],
           ),
@@ -423,32 +426,53 @@ class _AboutPageState extends State<AboutPage> {
     );
   }
 
+  /// 开关回调：开启走 requestAndEnable（弹权限 → 校验 Download 可写 →
+  /// 通过才真正开启）；关闭无需权限。失败按原因给出可操作的引导。
   Future<void> _onToggle(bool v) async {
-    if (v) {
-      // 开启前请求存储写入权限
-      final ok = await _ensureStoragePermission();
-      if (!ok) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('没有存储写入权限，无法保存日志')));
-        }
-        if (mounted) setState(() {}); // 刷新 UI（开关未变但可能有延迟）
-        return;
+    if (!v) {
+      await LogCollector.instance.setEnabled(false);
+      if (mounted) setState(() {});
+      return;
+    }
+    if (_checkingPermission) return; // 防止连续点击叠加多次系统权限弹窗
+    setState(() => _checkingPermission = true);
+    String? err;
+    try {
+      err = await LogCollector.instance.requestAndEnable();
+    } finally {
+      if (mounted) {
+        setState(() => _checkingPermission = false);
       }
     }
-    await LogCollector.instance.setEnabled(v);
-    if (mounted) setState(() {});
-  }
-
-  Future<bool> _ensureStoragePermission() async {
-    try {
-      final status = await Permission.storage.request();
-      return status.isGranted;
-    } catch (e) {
-      debugPrint('[LogCollector] permission request failed: $e');
-      return true;
+    if (!mounted) return;
+    if (err == null) {
+      setState(() {});
+      return;
     }
+    // 失败：开关保持关闭（LogCollector 未置位、未写持久化标记）
+    // 可以走系统设置补授权：被永久拒绝或任何权限类失败都提供入口
+    final canOpenSettings = await Permission.storage.isPermanentlyDenied;
+    if (!mounted) return;
+    final guidance = err.contains('权限')
+        ? '无法开启日志抓取：$err。'
+              '请打开系统设置 → 应用 → 阿B听书 → 权限，授予「存储」后重试。'
+        : '无法开启日志抓取：$err。';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(guidance),
+        duration: const Duration(seconds: 6),
+        action: canOpenSettings || err.contains('权限')
+            ? SnackBarAction(
+                label: '去设置授权',
+                onPressed: () {
+                  openAppSettings();
+                  // 从系统设置返回后刷新开关状态（此时多半仍未开，用户可再点一次）
+                  if (mounted) setState(() {});
+                },
+              )
+            : null,
+      ),
+    );
   }
 
   Future<void> _stopAndSave(BuildContext context) async {
